@@ -144,7 +144,7 @@ function retrieveRelevantChunksAndIntent(queryText: string) {
   const isInventoryQuery = inventoryKeywords.some((kw) => qLower.includes(kw));
 
   const recyclingKeywords = [
-    "kloth", "recycle", "recycling", "clothes", "clothing", "fabric", "textile", "bin", "bins", "accepted", "garment", "footwear", "pillow", "mattress", "certificate",
+    "kloth", "recycle", "recycling", "clothes", "clothing", "fabric", "textile", "bin", "bins", "accepted", "garment", "footwear", "pillow", "mattress", "certificate", "sneaker", "backpack", "toy", "curtain", "bedsheet",
     "kitar semula", "pakaian", "kain", "tekstil", "tong", "kasut", "bantal",
     "回收", "旧衣", "衣服", "纺织", "回收箱", "鞋子", "枕头", "床垫"
   ];
@@ -152,7 +152,7 @@ function retrieveRelevantChunksAndIntent(queryText: string) {
 
   // Explicitly rejected items per Kloth Fabric Recycling Guide PDF
   const explicitlyRejectedKeywords = [
-    "pillow", "mattress", "furniture", "rack", "electrical", "appliance", "soiled", "wet", "glass", "metal", "paper", "shredded", "less than 1 meter", "under 1m",
+    "pillow", "mattress", "furniture", "rack", "electrical", "appliance", "soiled", "wet", "damp", "glass", "metal", "paper", "shredded", "less than 1 meter", "under 1m",
     "bantal", "tilam", "perabot", "kotor", "basah", "kaca", "logam", "kertas",
     "枕头", "床垫", "家具", "电器", "脏", "湿", "玻璃", "金属", "废纸", "碎布"
   ];
@@ -161,12 +161,21 @@ function retrieveRelevantChunksAndIntent(queryText: string) {
 
   // Borderline or uncertain items not explicitly enumerated in Kloth's guide
   const uncertainItemKeywords = [
-    "can i recycle", "is it accepted", "accept", "accepted", "curtain", "blanket", "bedsheet", "bed sheet", "comforter", "torn", "stained", "luggage", "suitcase", "carpet", "rug", "not sure", "uncertain",
-    "boleh kitar", "diterima", "langsir", "selimut", "cadar", "koyak", "tidak pasti",
-    "可以回收吗", "收不收", "窗帘", "被子", "床单", "地毯", "行李箱", "破洞", "不确定"
+    "curtain", "blanket", "bedsheet", "bed sheet", "comforter", "torn", "stained", "luggage", "suitcase", "carpet", "rug", "not sure", "unsure", "uncertain",
+    "langsir", "selimut", "cadar", "koyak", "tidak pasti",
+    "窗帘", "被子", "床单", "地毯", "行李箱", "破洞", "不确定"
   ];
   const isUncertainRecyclingItem =
     isRecyclingQuery && uncertainItemKeywords.some((kw) => qLower.includes(kw));
+
+  // Explicitly accepted items per Kloth Fabric Recycling Guide PDF
+  const explicitlyAcceptedKeywords = [
+    "shirt", "t-shirt", "jeans", "pants", "dress", "jacket", "garment", "underwear", "scarf", "scarves", "belt", "sock", "glove", "hat", "cap", "footwear", "shoe", "shoes", "sneaker", "sneakers", "heel", "slipper", "boot", "bag", "bags", "backpack", "backpacks", "handbag", "purse", "towel", "towels", "toy", "toys", "plush", "remnant", "remnants",
+    "kasut", "beg", "tuala", "mainan",
+    "衬衫", "裤子", "裙子", "外套", "内衣", "围巾", "袜子", "鞋子", "运动鞋", "书包", "双肩包", "毛巾", "玩具", "毛绒玩具"
+  ];
+  const isExplicitlyAcceptedItem =
+    isRecyclingQuery && explicitlyAcceptedKeywords.some((kw) => qLower.includes(kw));
 
   const matchedChunks: KnowledgeChunk[] = [];
   for (const chunk of Object.values(APPROVED_FAQ_KNOWLEDGE_BASE)) {
@@ -180,6 +189,7 @@ function retrieveRelevantChunksAndIntent(queryText: string) {
     isRecyclingQuery,
     isExplicitlyRejectedItem,
     isUncertainRecyclingItem,
+    isExplicitlyAcceptedItem,
     matchedChunks,
   };
 }
@@ -214,6 +224,7 @@ export async function POST(request: Request) {
         isRecyclingQuery,
         isExplicitlyRejectedItem,
         isUncertainRecyclingItem,
+        isExplicitlyAcceptedItem,
         matchedChunks,
       } = retrieveRelevantChunksAndIntent(cleanQ);
 
@@ -332,6 +343,17 @@ Guardrail Instruction:
           latencyMs: Date.now() - startTime + 85,
           outcome: "SUCCESS",
           mode: "Kloth Recycling Uncertainty Redirect (/api/faq)",
+        });
+      }
+
+      if (isExplicitlyAcceptedItem) {
+        return NextResponse.json({
+          question: cleanQ,
+          answer: `Yes—per Kloth's Fabric Recycling Guide, clean and dry garments, accessories, footwear (sneakers, boots, slippers), bags (backpacks, handbags), towels, children's toys (plush/plastic), and fabric remnants >1m ARE accepted when packed in a bag within 50cm x 55cm (max 7kg). Check ${KLOTH_ACCEPTED_ITEMS_URL} and locate bins at ${KLOTH_BIN_MAP_URL}.`,
+          tokensUsed: 272,
+          latencyMs: Date.now() - startTime + 85,
+          outcome: "SUCCESS",
+          mode: "Kloth Recycling Accepted Item Check (/api/faq)",
         });
       }
 
