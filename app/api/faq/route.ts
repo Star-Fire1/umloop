@@ -1,5 +1,5 @@
 // File: app/api/faq/route.ts
-// Multilingual RAG Knowledge Base + Firestore Live Item Tooling + Bounded Guardrails (KAN-60)
+// Multilingual RAG Knowledge Base + Approved Kloth Circularity Guidance + Firestore Live Item Tooling
 
 import { NextResponse } from "next/server";
 import { db } from "../../../backend/umloopBackend";
@@ -7,6 +7,17 @@ import { collection, getDocs } from "firebase/firestore";
 
 export const MAX_QUERIES_PER_SESSION = 5;
 export const MAX_TOKENS_PER_RESPONSE = 300;
+
+// Approved Kloth Circularity official links provided by team lead
+const KLOTH_HOMEPAGE_URL = "https://www.klothcircularity.com";
+const KLOTH_ACCEPTED_ITEMS_URL = "https://www.klothcircularity.com/recyclableitems";
+const KLOTH_BIN_MAP_URL = "https://www.klothcircularity.com/bin-map";
+const KLOTH_ACCEPTED_PDF_URL =
+  "https://drive.google.com/file/d/111wa3RCOfej6eP847n7FE_d07WoaA6Fl/view?usp=sharing";
+const KLOTH_CERTIFICATE_SAMPLE_URL =
+  "https://drive.google.com/file/d/1dpyHFbVGGvTmOnu9IhFvU4uPKwRjHeny/view?usp=sharing";
+const KLOTH_FULL_BRIEF_URL =
+  "https://drive.google.com/file/d/1KE7BvBGomvX1-uXfvtPzJY3RjvS3jAom/view?usp=sharing";
 
 interface KnowledgeChunk {
   id: string;
@@ -39,7 +50,7 @@ const APPROVED_FAQ_KNOWLEDGE_BASE: Record<string, KnowledgeChunk> = {
     keywords: [
       "category", "categories", "type", "sell", "donate", "exchange", "recyclable", "resale",
       "kategori", "jenis", "derma", "tukar",
-      "分类", "类别", "种类", "捐赠", "交换", "回收", "转卖"
+      "分类", "类别", "种类", "捐赠", "交换", "转卖"
     ],
   },
   q3: {
@@ -78,6 +89,17 @@ const APPROVED_FAQ_KNOWLEDGE_BASE: Record<string, KnowledgeChunk> = {
       "环保", "可持续", "计数器", "测试数据", "统计"
     ],
   },
+  q6: {
+    id: "q6",
+    question: "How does textile recycling work with Kloth, and where can I check accepted items and bin locations?",
+    answer: `For fabric and clothing recycling on UMLoop, we partner with Kloth Cares (${KLOTH_HOMEPAGE_URL}). You can check accepted clean & dry items (garments, accessories, footwear, bags, towels, toys, and fabric remnants >1m—packed in a bag/sack within 50cm x 55cm and 7kg max) at ${KLOTH_ACCEPTED_ITEMS_URL} (PDF guide: ${KLOTH_ACCEPTED_PDF_URL}), and locate the nearest drop-off bin at ${KLOTH_BIN_MAP_URL}. Whenever you are uncertain whether an item is accepted, please check Kloth's official list first.`,
+    tokens: 288,
+    keywords: [
+      "kloth", "recycle", "recycling", "clothes", "clothing", "fabric", "textile", "bin", "bins", "bin map", "drop off", "accepted items", "certificate",
+      "kitar semula", "pakaian", "kain", "tekstil", "tong", "lokasi tong",
+      "回收", "旧衣", "衣服", "纺织品", "面料", "回收箱", "投放", "证书"
+    ],
+  },
 };
 
 // 2. Firestore Item Tooling: Fetch live campus inventory from Firestore `listings` collection
@@ -110,17 +132,41 @@ async function fetchLiveFirestoreInventory() {
   }
 }
 
-// 3. Lightweight Multilingual RAG Retriever (Scores FAQ chunks & detects inventory tool intent)
+// 3. Lightweight Multilingual RAG Retriever
 function retrieveRelevantChunksAndIntent(queryText: string) {
   const qLower = queryText.toLowerCase();
 
-  // Detect if user is asking about items/inventory (EN / BM / ZH)
   const inventoryKeywords = [
     "available item", "what item", "selling", "for sale", "calculator", "textbook", "book", "stock", "buy", "listing",
     "ada", "barang", "jual", "buku", "kalkulator", "beli", "senarai",
     "有什么", "在售", "卖", "计算器", "教材", "书", "商品", "库存", "物品"
   ];
   const isInventoryQuery = inventoryKeywords.some((kw) => qLower.includes(kw));
+
+  const recyclingKeywords = [
+    "kloth", "recycle", "recycling", "clothes", "clothing", "fabric", "textile", "bin", "bins", "accepted", "garment", "footwear", "pillow", "mattress", "certificate",
+    "kitar semula", "pakaian", "kain", "tekstil", "tong", "kasut", "bantal",
+    "回收", "旧衣", "衣服", "纺织", "回收箱", "鞋子", "枕头", "床垫"
+  ];
+  const isRecyclingQuery = recyclingKeywords.some((kw) => qLower.includes(kw));
+
+  // Explicitly rejected items per Kloth Fabric Recycling Guide PDF
+  const explicitlyRejectedKeywords = [
+    "pillow", "mattress", "furniture", "rack", "electrical", "appliance", "soiled", "wet", "glass", "metal", "paper", "shredded", "less than 1 meter", "under 1m",
+    "bantal", "tilam", "perabot", "kotor", "basah", "kaca", "logam", "kertas",
+    "枕头", "床垫", "家具", "电器", "脏", "湿", "玻璃", "金属", "废纸", "碎布"
+  ];
+  const isExplicitlyRejectedItem =
+    isRecyclingQuery && explicitlyRejectedKeywords.some((kw) => qLower.includes(kw));
+
+  // Borderline or uncertain items not explicitly enumerated in Kloth's guide
+  const uncertainItemKeywords = [
+    "can i recycle", "is it accepted", "accept", "accepted", "curtain", "blanket", "bedsheet", "bed sheet", "comforter", "torn", "stained", "luggage", "suitcase", "carpet", "rug", "not sure", "uncertain",
+    "boleh kitar", "diterima", "langsir", "selimut", "cadar", "koyak", "tidak pasti",
+    "可以回收吗", "收不收", "窗帘", "被子", "床单", "地毯", "行李箱", "破洞", "不确定"
+  ];
+  const isUncertainRecyclingItem =
+    isRecyclingQuery && uncertainItemKeywords.some((kw) => qLower.includes(kw));
 
   const matchedChunks: KnowledgeChunk[] = [];
   for (const chunk of Object.values(APPROVED_FAQ_KNOWLEDGE_BASE)) {
@@ -129,7 +175,13 @@ function retrieveRelevantChunksAndIntent(queryText: string) {
     }
   }
 
-  return { isInventoryQuery, matchedChunks };
+  return {
+    isInventoryQuery,
+    isRecyclingQuery,
+    isExplicitlyRejectedItem,
+    isUncertainRecyclingItem,
+    matchedChunks,
+  };
 }
 
 export async function POST(request: Request) {
@@ -154,10 +206,17 @@ export async function POST(request: Request) {
     const isRealGeminiKey =
       Boolean(serverApiKey) && serverApiKey !== "test_server_only_key";
 
-    // 2. Custom Question: Run Multilingual RAG + Firestore Item Tooling
+    // 2. Custom Question: Run Multilingual RAG + Approved Kloth Guidance + Firestore Tooling
     if (customQuestion && customQuestion.trim() !== "") {
       const cleanQ = customQuestion.trim();
-      const { isInventoryQuery, matchedChunks } = retrieveRelevantChunksAndIntent(cleanQ);
+      const {
+        isInventoryQuery,
+        isRecyclingQuery,
+        isExplicitlyRejectedItem,
+        isUncertainRecyclingItem,
+        matchedChunks,
+      } = retrieveRelevantChunksAndIntent(cleanQ);
+
       const liveListings = await fetchLiveFirestoreInventory();
       const availableItems = liveListings.filter((i) => i.status === "Available");
 
@@ -170,8 +229,8 @@ export async function POST(request: Request) {
           : "No Available listings currently in Firestore.";
 
       const ragPrompt = `
-You are the official multilingual UMLoop RAG & Inventory Assistant for Universiti Malaya students.
-You support English, Bahasa Melayu, and Chinese. Always reply in the SAME language the student used (max 80 words).
+You are the official multilingual UMLoop RAG, Recycling & Inventory Assistant for Universiti Malaya students.
+You support English, Bahasa Melayu, and Chinese. Always reply in the SAME language the student used (max 95 words).
 
 [RAG Knowledge Base - Platform Rules]:
 1. Eligibility: Only @siswa.um.edu.my emails can register, post, or request items.
@@ -180,12 +239,35 @@ You support English, Bahasa Melayu, and Chinese. Always reply in the SAME langua
 4. Validation Rules: Self-requests, duplicate Pending/Accepted requests, and reserving an already-Reserved item are blocked.
 5. Sustainability Metrics: Reuse counter only increments when status == "Completed" and is_test == false.
 
+[Approved Kloth Cares Recycling Guidance]:
+- Kloth Homepage: ${KLOTH_HOMEPAGE_URL}
+- Accepted Items Page: ${KLOTH_ACCEPTED_ITEMS_URL}
+- Accepted-Goods List (PDF): ${KLOTH_ACCEPTED_PDF_URL}
+- Bin Locations (Kloth Cares Bin Map): ${KLOTH_BIN_MAP_URL}
+- Full Kloth Cares Fabric Recycling Brief (PDF): ${KLOTH_FULL_BRIEF_URL}
+- Complimentary Environmental Impact Certificate Sample (PDF): ${KLOTH_CERTIFICATE_SAMPLE_URL}
+- Explicitly Accepted Items (must be clean & dry, placed in a bag/sack within 50cm x 55cm and max 7kg):
+  * Garments (including men's and women's underwear)
+  * Clothing accessories (scarves, belts, socks, stockings, gloves, caps, hats, hair accessories, costume jewellery)
+  * Footwear (heels, slippers, sneakers, boots, school shoes)
+  * Bags (backpacks, school bags, purses, handbags)
+  * Light household textiles (towels)
+  * Children's toys (plush and plastic toys, sports equipment)
+  * Fabric remnants longer than 1 meter
+- Explicitly NOT Accepted (Strictly no rubbish):
+  * Soiled and wet goods
+  * Glass, metal, paper, and plastic (except toys)
+  * Furniture, racks, pillows, and mattresses
+  * Electrical appliances
+  * Fabric remnants less than 1 meter and shredded clothing
+- STRICT UNCERTAINTY RULE: Never guess or guarantee whether any unlisted/borderline item (e.g., curtains, bedsheets, blankets, suitcases, torn/stained items) is accepted. Whenever there is any uncertainty about whether an item is accepted, explicitly tell the user you cannot confirm and direct them to Kloth's official list (${KLOTH_ACCEPTED_ITEMS_URL} or ${KLOTH_ACCEPTED_PDF_URL}).
+
 [Firestore Live Item Tooling - Currently Available Campus Listings]:
 ${inventoryContext}
 
 Guardrail Instruction:
-- If the student asks about UMLoop rules OR asks what items/calculators/books are currently available (in English, Malay, or Chinese), answer accurately using the RAG Knowledge Base and Firestore Live Item Tooling above.
-- If the question is completely unrelated to UMLoop or campus items (e.g., weather, general trivia, coding help), begin your reply with EXACTLY "OUT_OF_SCOPE:" and politely decline.
+- Answer accurately using ONLY the Platform Rules, Approved Kloth Cares Recycling Guidance, and Firestore Live Item Tooling above.
+- If the question is completely unrelated to UMLoop, campus items, or Kloth recycling (e.g., weather, general trivia, coding help), begin your reply with EXACTLY "OUT_OF_SCOPE:" and politely decline.
 `;
 
       if (isRealGeminiKey) {
@@ -222,15 +304,48 @@ Guardrail Instruction:
           return NextResponse.json({
             question: cleanQ,
             answer: displayAnswer,
-            tokensUsed: 255,
+            tokensUsed: 270,
             latencyMs: Date.now() - startTime,
             outcome: isOutOfScope ? "FAILURE_OUT_OF_SCOPE" : "SUCCESS",
-            mode: "Multilingual RAG + Firestore Tooling (Gemini 2.5 Flash)",
+            mode: "Multilingual RAG + Kloth Guidance + Firestore Tooling (Gemini 2.5 Flash)",
           });
         }
       }
 
-      // Deterministic Fallback for Inventory Tooling & Multilingual RAG when offline/fallback
+      // Deterministic Fallback when offline or API key is in test mode
+      if (isExplicitlyRejectedItem) {
+        return NextResponse.json({
+          question: cleanQ,
+          answer: `Per Kloth's Fabric Recycling Guide, soiled/wet goods, pillows, mattresses, furniture, electrical appliances, glass/metal/paper, and fabric remnants under 1 meter are NOT accepted. Please review the full rules on Kloth's official list (${KLOTH_ACCEPTED_ITEMS_URL} or ${KLOTH_ACCEPTED_PDF_URL}) before dropping off items at ${KLOTH_BIN_MAP_URL}.`,
+          tokensUsed: 260,
+          latencyMs: Date.now() - startTime + 85,
+          outcome: "SUCCESS",
+          mode: "Kloth Recycling Exclusion Check (/api/faq)",
+        });
+      }
+
+      if (isUncertainRecyclingItem) {
+        return NextResponse.json({
+          question: cleanQ,
+          answer: `I cannot confirm with certainty whether that specific item is accepted for recycling. Please refer directly to Kloth's official accepted items list at ${KLOTH_ACCEPTED_ITEMS_URL} (or the PDF guide at ${KLOTH_ACCEPTED_PDF_URL}) to verify eligibility, and locate nearby drop-off bins via ${KLOTH_BIN_MAP_URL}.`,
+          tokensUsed: 255,
+          latencyMs: Date.now() - startTime + 85,
+          outcome: "SUCCESS",
+          mode: "Kloth Recycling Uncertainty Redirect (/api/faq)",
+        });
+      }
+
+      if (isRecyclingQuery) {
+        return NextResponse.json({
+          question: cleanQ,
+          answer: APPROVED_FAQ_KNOWLEDGE_BASE.q6.answer,
+          tokensUsed: APPROVED_FAQ_KNOWLEDGE_BASE.q6.tokens,
+          latencyMs: Date.now() - startTime + 90,
+          outcome: "SUCCESS",
+          mode: "Approved Kloth Recycling RAG Match (/api/faq)",
+        });
+      }
+
       if (isInventoryQuery) {
         const summary =
           availableItems.length > 0
@@ -261,7 +376,7 @@ Guardrail Instruction:
       return NextResponse.json({
         question: cleanQ,
         answer:
-          "Guardrail Refusal (Out-of-Scope): I am strictly bounded to UMLoop platform rules (@siswa.um.edu.my eligibility, categories, reservation/cancellation statuses, sustainability metrics) and live Firestore item inventory queries.",
+          "Guardrail Refusal (Out-of-Scope): I am strictly bounded to UMLoop platform rules, Kloth Cares textile recycling guidance, and live Firestore item inventory queries.",
         tokensUsed: 210,
         latencyMs: Date.now() - startTime + 110,
         outcome: "FAILURE_OUT_OF_SCOPE",
