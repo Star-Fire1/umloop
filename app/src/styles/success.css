@@ -1,0 +1,78 @@
+/* Success */
+.success-content {
+    text-align: center;
+    padding-top: 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.success-icon {
+    height: 72px;
+    width: 72px;
+    background: var(--yellow);
+    border-radius: 22px;
+    display: grid;
+    place-items: center;
+    color: var(--blue);
+    margin: 7px auto 19px;
+}
+
+.success-content h1 {
+    font-size: 27px;
+    margin: 0 0 13px;
+}
+
+.success-content>p {
+    max-width: 370px;
+    color: var(--muted);
+    margin-bottom: 21px;
+}
+
+.success-item {
+    padding: 12px;
+    text-align: left;
+    width: 100%;
+    margin-bottom: 16px;
+}
+
+.success-item>img {
+    width: 100%;
+    aspect-ratio: 1.74;
+    object-fit: cover;
+    border-radius: 15px;
+    margin-bottom: 12px;
+}
+
+.success-item>div {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.success-item>div b {
+    font-size: 21px;
+    color: var(--blue);
+}
+
+.success-item h3 {
+    margin: 10px 0 6px;
+    font-size: 20px;
+}
+
+.success-item small {
+    font-size: 12px;
+}
+
+.success-content>.primary-button {
+    margin-bottom: 12px;
+}
+
+.success-content>.secondary-button {
+    margin-bottom: 13px;
+}
+
+.success-content>.text-link {
+    margin: 0 auto 16px;
+}
+

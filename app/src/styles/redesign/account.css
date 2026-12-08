@@ -1,0 +1,33 @@
+/* The account screen keeps the theme picker visible. */
+.account-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 22px; }
+.account-sidebar h4 { margin: 4px 0 14px; }
+.account-nav-link { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 2px; font-size: 12px; font-weight: 650; }
+.account-sidebar > .outline-action { margin: 23px 0 14px; }
+.account-content { min-width: 0; }
+.account-profile-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 21px; margin-bottom: 16px; }
+.account-profile-card h2 { margin-bottom: 3px; }
+.account-profile-card > p { width: 100%; color: var(--muted); font-size: 11px; padding-top: 14px; border-top: 1px solid var(--border); }
+.appearance-card { padding: 22px; margin-bottom: 16px; }
+.appearance-card .section-heading { margin-bottom: 20px; }
+.theme-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 11px; }
+.theme-card { display: flex; flex-direction: column; gap: 10px; padding: 7px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); text-align: left; }
+.theme-card.selected { border-color: var(--red); background: color-mix(in srgb, var(--red) 5%, var(--surface)); }
+.theme-preview { display: grid; grid-template-columns: 30% 1fr; gap: 5px; align-content: start; background: #f2f4fa; border: 1px solid #d6dce7; border-radius: 5px; padding: 6px; width: 100%; height: 88px; }
+.theme-preview i { background: #fff; border: 1px solid #d4dce6; border-radius: 2px; }
+.theme-preview i:first-child { background: #ffce00; }
+.theme-preview i:nth-child(2) { grid-column: 2; }
+.theme-preview i:nth-child(3) { grid-column: 1/-1; }
+.theme-preview i:nth-child(4) { grid-column: 1/-1; }
+.theme-dark { background: #0d1528; border-color: #273750; }
+.theme-dark i { background: #263653; border-color: #263653; }
+.theme-dark i:first-child { background: #ffce00; }
+.theme-name { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 650; }
+.theme-name > span:last-child { margin-left: auto; color: var(--red); }
+.account-panels { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+.account-information { padding: 20px; }
+.account-information > p { color: var(--muted); font-size: 11px; margin: 6px 0 19px; }
+.account-information h4 { margin: 17px 0 7px; }
+.text-field-readonly { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 11px; font-size: 11px; color: var(--ink); overflow-wrap: anywhere; }
+.account-information > a { display: flex; align-items: center; justify-content: space-between; gap: 9px; border-bottom: 1px solid var(--border); padding: 13px 0; font-weight: 650; font-size: 12px; }
+.account-information a small { display: block; margin-top: 4px; font-weight: 400; font-size: 10px; }
+

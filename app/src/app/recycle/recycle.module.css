@@ -1,0 +1,68 @@
+/* Recyclable listings and Kloth Cares guidance. */
+.page { color: var(--ink); }
+.page * { box-sizing: border-box; }
+.heading { display: flex; align-items: start; justify-content: space-between; gap: 16px; margin: 0 0 24px; }
+.heading h1 { margin: 7px 0 8px; font-size: clamp(25px, 2.4vw, 36px); letter-spacing: -.8px; }
+.heading p { max-width: 690px; color: var(--muted); line-height: 1.65; }
+.eyebrow { display: inline-flex; align-items: center; gap: 7px; color: var(--red); font-size: 11px; font-weight: 800; letter-spacing: .6px; }
+.layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(250px, .9fr); align-items: start; gap: 22px; }
+.primary, .sidebar { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.introCard, .panel, .recyclingNote { min-width: 0; padding: 23px; background: var(--surface); border: 1px solid var(--border); border-radius: 11px; box-shadow: var(--shadow); }
+.introCard { display: flex; align-items: start; gap: 19px; background: var(--warn); }
+.introCard h2 { margin: 9px 0 7px; }
+.introCard p, .panel p, .recyclingNote p { color: var(--muted); line-height: 1.7; margin: 8px 0 14px; }
+.introIcon { flex: 0 0 48px; height: 48px; display: grid; place-items: center; color: #133d35; background: #d9eec7; border-radius: 11px; }
+.klothLinks { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 16px; }
+.klothLink { display: inline-flex; align-items: center; gap: 7px; justify-content: center; min-height: 39px; padding: 10px 13px; border: 1px solid var(--border); border-radius: 7px; color: var(--ink); background: var(--surface); font-size: 12px; font-weight: 750; text-decoration: none; }
+.klothLink:hover, .cardLink:hover, .guideButton:hover { border-color: var(--red); color: var(--red); }
+.klothLink svg:last-child { opacity: .6; }
+.compactLinks .klothLink { flex: 1 1 130px; }
+.credit { font-size: 11px; line-height: 1.6; color: var(--muted); margin: 8px 0; }
+.sectionHeading { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 10px; margin-bottom: 17px; }
+.sectionHeading h2 { margin: 0; }
+.sectionHeading p { font-size: 12px; margin: 5px 0 0; }
+.count { border-radius: 30px; padding: 7px 10px; background: var(--soft); color: var(--ink); font-size: 11px; font-weight: 750; }
+.itemGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+.itemCard { overflow: hidden; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; }
+.photo { display: block; position: relative; aspect-ratio: 4/3; overflow: hidden; }
+.photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.photo span { position: absolute; left: 10px; top: 10px; border-radius: 40px; background: var(--surface); padding: 5px 9px; color: var(--ink); font-size: 10px; }
+.itemContent { padding: 15px; }
+.itemContent strong, .detailPrice { color: var(--red); font-size: 21px; }
+.itemContent h3 { margin: 7px 0 4px; font-size: 16px; }
+.itemContent p { margin: 5px 0 14px; font-size: 11px; overflow-wrap: anywhere; }
+.cardLink { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; }
+.step { display: flex; gap: 13px; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.step > span { flex: 0 0 27px; width: 27px; height: 27px; display: grid; place-items: center; border-radius: 50%; color: var(--red); background: var(--soft); font-weight: 750; }
+.step b { font-size: 12px; }
+.step p { margin: 5px 0 0; font-size: 11px; }
+.guideButton { display: flex; gap: 8px; align-items: center; justify-content: center; margin-top: 16px; border: 1px solid var(--border); background: var(--surface); padding: 11px 14px; border-radius: 7px; font-weight: 750; font-size: 12px; text-align: center; }
+.tip, .recyclingNote { display: flex; align-items: flex-start; gap: 12px; background: var(--warn); padding: 18px; border-radius: 9px; }
+.tip > svg, .recyclingNote > svg { flex-shrink: 0; color: var(--blue); }
+.tip p { font-size: 11px; line-height: 1.65; color: var(--muted); margin: 5px 0 0; }
+.empty { display: flex; flex-direction: column; align-items: start; gap: 12px; border-radius: 9px; background: var(--soft); padding: 30px; }
+.empty p { margin: 0; max-width: 420px; }
+.guideLayout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+.guideLayout .panel h2 { display: flex; gap: 9px; align-items: center; font-size: 19px; }
+.guideRows { margin-top: 15px; }
+.guideRow { display: flex; align-items: start; gap: 10px; padding: 13px 0; border-bottom: 1px solid var(--border); }
+.guideRow:last-child { border-bottom: none; }
+.guideRow > svg { flex-shrink: 0; color: var(--blue); }
+.guideRow span { min-width: 0; }
+.guideRow b { display: block; font-size: 12px; }
+.guideRow small { display: block; margin-top: 5px; line-height: 1.6; }
+.guideBottom { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-top: 17px; }
+.guideBottom > div { display: flex; gap: 12px; background: var(--warn); border-radius: 9px; padding: 20px; }
+.guideBottom svg { flex-shrink: 0; color: var(--blue); }
+.guideBottom p { margin-top: 6px; line-height: 1.65; color: var(--muted); }
+.detailLayout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 20px; }
+.detailLayout > div:first-child { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.detailImage { display: block; width: 100%; aspect-ratio: 4/3; border-radius: 12px; object-fit: cover; }
+.detailPrice { margin-top: 12px; font-weight: 800; }
+.detailLayout .panel .primary-button { display: flex; align-items: center; justify-content: center; gap: 8px; text-align: center; margin-top: 16px; }
+.detailLayout .muted { font-size: 11px; }
+.specs { display: flex; flex-wrap: wrap; gap: 14px; border-top: 1px solid var(--border); padding-top: 14px; }
+.specs span { display: flex; flex-direction: column; gap: 5px; color: var(--muted); }
+.specs b { color: var(--ink); }
+@media (max-width: 850px) { .layout, .detailLayout { grid-template-columns: minmax(0, 1fr); } .sidebar { gap: 13px; } }
+@media (max-width: 600px) { .heading { flex-direction: column; } .introCard { padding: 17px; gap: 12px; } .introIcon { flex-basis: 39px; height: 39px; } .panel { padding: 17px; } .itemGrid, .guideLayout, .guideBottom { grid-template-columns: minmax(0, 1fr); } .detailImage { aspect-ratio: 1/1; } .klothLink { flex: 1 1 140px; } .page { min-width: 0; } }

@@ -1,0 +1,31 @@
+.page :global(.activity-workspace > *) {
+    min-width: 0;
+}
+
+.page :global(.activity-workspace),
+.page :global(.activity-list),
+.page :global(.activity-preview),
+.page :global(.activity-timeline-card),
+.page :global(.activity-support) {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.page :global(.activity-preview .next-item span),
+.page :global(.activity-timeline-card .next-item span) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+    /* Keep each request card within the phone width. */
+    .page :global(.activity-workspace),
+    .page :global(.activity-list) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .page :global(.activity-timeline-card .inline-actions) {
+        flex-wrap: wrap;
+    }
+}

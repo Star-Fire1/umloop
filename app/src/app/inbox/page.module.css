@@ -1,0 +1,59 @@
+.page {
+    min-width: 0;
+}
+
+.page :global(.inbox-workspace),
+.page :global(.conversation-list),
+.page :global(.conversation-main),
+.page :global(.conversation-info) {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.page :global(.conversation-preview),
+.page :global(.conversation-header),
+.page :global(.conversation-compose),
+.page :global(.message-stack) {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.page :global(.conversation-preview strong),
+.page :global(.conversation-preview small),
+.page :global(.conversation-item-detail),
+.page :global(.bubble) {
+    overflow-wrap: anywhere;
+}
+
+.page :global(.conversation-preview .deck-owner),
+.page :global(.conversation-header .deck-owner),
+.page :global(.next-item span) {
+    min-width: 0;
+}
+
+@media (max-width: 600px) {
+    /* Stack the inbox panels so messages never widen the page. */
+    .page :global(.inbox-workspace),
+    .page :global(.conversation-list) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .page :global(.conversation-header) {
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+
+    .page :global(.bubble) {
+        max-width: 92%;
+    }
+
+    .page :global(.conversation-compose > div) {
+        min-width: 0;
+    }
+
+    .page :global(.conversation-compose input) {
+        min-width: 0;
+        width: 0;
+    }
+}

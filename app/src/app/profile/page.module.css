@@ -1,0 +1,3 @@
+.page :global(.account-content) {
+    min-width: 0;
+}

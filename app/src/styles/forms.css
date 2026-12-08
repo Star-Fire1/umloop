@@ -1,0 +1,243 @@
+/* Forms */
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-bottom: 16px;
+    min-width: 0;
+}
+
+.field-label {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 650;
+}
+
+.field input:not([type=checkbox]),.field select,.field textarea,.input-icon,.checkbox-box {
+    width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 21px;
+    min-height: 51px;
+    font-size: 14px;
+    color: var(--ink);
+}
+
+.field input:not([type=checkbox]),.field select {
+    padding: 0 13px;
+}
+
+.field textarea {
+    padding: 13px;
+    line-height: 1.42;
+    resize: vertical;
+    min-height: 100px;
+}
+
+.field select {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23193bb5' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 13px center;
+    padding-right: 34px;
+}
+
+.field .input-icon {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-left: 15px;
+    color: var(--blue);
+}
+
+.input-icon input,.input-icon select {
+    border: 0 !important;
+    min-width: 0;
+    min-height: 48px !important;
+    outline: 0 !important;
+    background-color: transparent !important;
+    padding-left: 0 !important;
+    flex: 1;
+}
+
+.input-icon select {
+    width: 100%;
+}
+
+.field small {
+    color: var(--muted);
+    font-size: 11px;
+}
+
+.two-fields {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr;
+    gap: 11px;
+}
+
+.two-fields>.field {
+    min-width: 0;
+}
+
+.two-fields .field input {
+    min-width: 0;
+}
+
+.form-eyebrow {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 20px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.form-section {
+    margin: 20px 0;
+}
+
+.form-section h3 {
+    margin-bottom: 11px;
+}
+
+.photo-uploader {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 9px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+}
+
+.uploaded-photo {
+    width: 107px;
+    height: 99px;
+    border-radius: 16px;
+    overflow: hidden;
+    position: relative;
+    flex-shrink: 0;
+}
+
+.uploaded-photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.uploaded-photo button {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    background: #fff;
+    border: 0;
+    border-radius: 50%;
+    height: 22px;
+    width: 22px;
+    display: grid;
+    place-items: center;
+}
+
+.upload-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 8px;
+    color: var(--blue);
+    border: 1.5px dashed #b7c4ed;
+    background: var(--surface);
+    border-radius: 16px;
+    width: 124px;
+    min-width: 124px;
+    height: 99px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.hidden-input {
+    display: none;
+}
+
+.checkbox-box {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--blue);
+    white-space: nowrap;
+}
+
+.checkbox-box input,.check-line input {
+    accent-color: var(--blue);
+    width: 16px;
+    height: 16px;
+    margin: 0;
+}
+
+.posting-as {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 12px 0;
+}
+
+.posting-as span:last-child {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.posting-as b {
+    font-size: 12px;
+}
+
+.posting-as small {
+    font-size: 11px;
+}
+
+.wanted-label {
+    margin-bottom: 13px;
+}
+
+.filter-section {
+    margin-top: 20px;
+}
+
+.filter-section h3 {
+    margin-bottom: 11px;
+}
+
+.filter-section>p {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 9px;
+}
+
+.filter-section .chip {
+    padding: 8px 12px;
+}
+
+.filter-minmax {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.range-stack {
+    margin: 2px 0 0;
+}
+
+.range-stack input {
+    width: 100%;
+    accent-color: var(--blue);
+}
+
+.check-line {
+    margin-top: 20px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 13px;
+    color: var(--ink);
+}
+

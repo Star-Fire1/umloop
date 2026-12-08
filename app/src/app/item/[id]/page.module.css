@@ -1,0 +1,3 @@
+.page :global(.details-layout > *) {
+    min-width: 0;
+}

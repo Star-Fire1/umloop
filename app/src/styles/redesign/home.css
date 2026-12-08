@@ -1,0 +1,36 @@
+/* Home card deck and right-side context. */
+.home-deck-layout { display: grid; grid-template-columns: minmax(0, 3.2fr) minmax(215px, 1fr); gap: 22px; }
+.deck-main, .deck-sidebar { min-width: 0; }
+.deck-subnav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 15px; }
+.deck-subnav small { white-space: nowrap; }
+.deck-card { display: grid; grid-template-columns: 1fr 1fr; min-height: 332px; border: 1px solid var(--border); border-radius: 11px; overflow: hidden; background: var(--surface); }
+.deck-image { display: block; height: 100%; min-height: 315px; overflow: hidden; }
+.deck-image img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.deck-details { display: flex; flex-direction: column; align-items: flex-start; padding: clamp(18px, 2.2vw, 31px); }
+.deck-price { display: block; font-size: 31px; color: var(--red); margin: 20px 0 10px; }
+.deck-details h2 { font-size: 22px; margin-bottom: 11px; }
+.deck-details > p { color: var(--muted); margin-bottom: 15px; font-size: 12px; }
+.deck-owner { display: flex; align-items: center; gap: 10px; }
+.deck-owner > span:last-child { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.deck-owner b { font-size: 12px; color: var(--ink); }
+.deck-owner small { font-size: 10px; }
+.deck-location { display: flex; align-items: center; gap: 5px; margin: 15px 0; font-size: 11px; color: var(--muted); }
+.deck-detail-link { align-self: stretch; margin-top: auto; }
+.deck-buttons { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 9px; margin-top: 14px; }
+.deck-buttons > button { width: 100%; white-space: nowrap; }
+.deck-hint { color: var(--muted); font-size: 10px; margin: 11px 0 20px; }
+.deck-sidebar { display: flex; flex-direction: column; gap: 13px; padding-top: 43px; }
+.deck-aside-card { padding: 16px; }
+.deck-aside-card h3 { margin-bottom: 12px; }
+.deck-aside-card h4 { margin: 12px 0; }
+.deck-aside-card .aside-muted { margin-top: 12px; }
+.recent-decision { color: var(--muted); font-size: 11px; padding: 7px 0; }
+.recent-decision b { color: var(--red); }
+.next-item { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.next-item > img { width: 74px; height: 71px; border-radius: 6px; object-fit: cover; flex-shrink: 0; }
+.next-item > span { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.next-item b { font-size: 12px; color: var(--ink); }
+.next-item strong { font-size: 17px; color: var(--red); }
+.next-item small { font-size: 10px; }
+.empty-deck { padding: 55px; text-align: center; }
+

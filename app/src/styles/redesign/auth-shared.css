@@ -1,0 +1,10 @@
+/* Keep the campus message visible across the sign-in steps. */
+.auth-inner > .auth-shared-hero { grid-column: 1; grid-row: 2; align-self: center; }
+.auth-inner:has(.auth-shared-hero) > .auth-campus-row,
+.auth-inner:has(.auth-shared-hero) > .verify-brand { display: none; }
+@media (max-width: 600px) {
+    .auth-inner:has(.auth-shared-hero) > .auth-campus-row,
+    .auth-inner:has(.auth-shared-hero) > .verify-brand { display: none; }
+    .auth-inner > .auth-shared-hero { margin-top: 12px; }
+}
+

@@ -1,0 +1,29 @@
+/* Welcome follows the full-page campus photo in the reference. */
+.auth-screen { min-height: 100vh; }
+.auth-background { filter: blur(2px); background-position: center center; }
+.auth-gradient { background: linear-gradient(90deg, rgba(12, 19, 35, .66), rgba(12, 20, 37, .40)), rgba(9, 17, 35, .20); }
+.auth-inner { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(335px, .72fr); grid-template-rows: auto 1fr auto; align-items: center; column-gap: 8vw; padding: 24px clamp(22px, 5.8vw, 85px); }
+.auth-brand-row { grid-column: 1/-1; margin: 0; align-self: start; }
+.auth-brand-row .brand-card { width: auto; min-height: 72px; height: auto; display: flex; align-items: center; gap: 12px; padding: 14px 17px; border-radius: 10px; }
+.auth-brand-row .brand-card > span:last-child { border-left: 1px solid #e3e6ee; padding-left: 12px; font-size: 11px; line-height: 1.6; }
+.auth-brand-row .campus-badge { background: none; padding: 0; color: #fff; margin: 20px 0; }
+.auth-hero-copy { grid-column: 1; grid-row: 2; max-width: 480px; }
+.auth-hero-copy > small { font-size: 11px; letter-spacing: 1.8px; color: #ffce00; font-weight: 800; }
+.auth-hero-copy h2 { font-size: clamp(40px, 4vw, 63px); line-height: 1.13; letter-spacing: -1.8px; font-weight: 800; color: #fff; margin: 20px 0; }
+.auth-hero-copy p { color: #edf0f6; font-size: 16px; line-height: 1.65; max-width: 420px; margin-bottom: 16px; }
+.auth-hero-copy .chip-row { gap: 7px; }
+.auth-hero-copy .chip-row span { background: #fff; color: #17213e; padding: 7px 11px; border-radius: 20px; font-size: 10px; }
+.auth-inner > .welcome-card { grid-column: 2; grid-row: 2; width: 100%; max-width: 535px; justify-self: end; margin: 20px 0; padding: clamp(25px, 3vw, 45px); border-radius: 14px; }
+.auth-steps { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 35px; }
+.auth-steps span { flex: 1; padding-top: 11px; color: #8a90a0; border-top: 2px solid #e3e5e9; font-size: 10px; }
+.auth-steps .current { border-color: #c6193e; color: #c6193e; }
+.auth-inner > .welcome-card h1 { font-size: 33px; }
+.auth-inner > .welcome-card .lead { margin-bottom: 30px; }
+.auth-inner > .welcome-card .field input { border-radius: 7px; width: 100%; border: 1px solid #e2e5ea; padding: 12px; color: #17213e; background: #fff; }
+.auth-inner > .welcome-card .field { margin-bottom: 15px; }
+.auth-inner > .welcome-card .primary-button { width: 100%; }
+.auth-inner > .welcome-card .secondary-button { margin-top: 11px; width: 100%; }
+.terms-line { font-size: 11px; color: #858b9a; margin-top: 25px; }
+.auth-inner > .auth-foot { grid-column: 1/-1; grid-row: 3; display: flex; justify-content: space-between; gap: 20px; width: 100%; align-self: end; margin: 0; font-size: 11px; text-align: left; }
+.auth-inner > .auth-foot > span { color: #fff; }
+

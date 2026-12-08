@@ -1,0 +1,15 @@
+/* Other screens reuse the same card and form language. */
+.new-layout .page-intro { margin-bottom: 24px; }
+.new-layout .field-label { color: var(--ink); font-size: 12px; }
+.new-layout .field input:not([type="checkbox"]), .new-layout .field textarea, .new-layout .field select { border-radius: 7px; min-height: 42px; }
+.new-layout .form-section, .new-layout .settings-card, .new-layout .activity-card { border-radius: 10px; }
+.new-layout .details-info h3, .new-layout .section-title h3 { color: var(--ink); }
+.new-layout .fixed-action { padding-top: 2px; }
+.new-layout .fixed-action:has(.chat-compose) { position: static; }
+.new-layout .fixed-action .chat-compose { max-width: 900px; margin: 0 auto; }
+.new-layout .page-body .auth-card { color: #17213e; }
+html[data-theme="dark"] .new-layout .field input, html[data-theme="dark"] .new-layout .field textarea, html[data-theme="dark"] .new-layout .field select { color: var(--ink); }
+html[data-theme="dark"] .secondary-button:hover, html[data-theme="dark"] .outline-action:hover { background: var(--soft); }
+html[data-theme="dark"] .item-content, html[data-theme="dark"] .account-content { color: var(--ink); }
+html[data-theme="dark"] .page-body .chat-date { color: var(--muted); }
+

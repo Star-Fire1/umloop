@@ -1,0 +1,7 @@
+.card {
+    min-width: 0;
+}
+
+.card :global(.item-image-link img) {
+    display: block;
+}

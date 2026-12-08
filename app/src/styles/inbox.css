@@ -1,0 +1,262 @@
+/* Inbox / messages */
+.inbox-filters {
+    margin: 12px 0 19px;
+}
+
+.thread-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.thread-row {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    position: relative;
+    padding: 13px 0;
+    border-bottom: 1px solid #e8ebf2;
+}
+
+.thread-row>img {
+    width: 60px;
+    height: 60px;
+    border-radius: 15px;
+    flex-shrink: 0;
+}
+
+.thread-row>div {
+    min-width: 0;
+    flex: 1;
+}
+
+.thread-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 5px;
+}
+
+.thread-head strong {
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.thread-head small {
+    font-size: 10px;
+    white-space: nowrap;
+}
+
+.thread-row b {
+    display: block;
+    color: var(--blue);
+    font-size: 11px;
+    margin-top: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.thread-row p {
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 4px;
+}
+
+.thread-row span:not(.unread-dot) {
+    font-size: 10px;
+    color: #1c7c62;
+    display: block;
+    margin-top: 6px;
+}
+
+.unread-dot {
+    background: var(--blue);
+    color: #fff;
+    border-radius: 50%;
+    width: 21px;
+    height: 21px;
+    display: grid;
+    place-items: center;
+    font-size: 10px;
+}
+
+.inbox-safety {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    color: var(--blue);
+    margin: 28px 5px;
+}
+
+.inbox-safety span {
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.inbox-safety b {
+    color: var(--ink);
+    display: inline-block;
+    margin-bottom: 6px;
+}
+
+.chat-item {
+    padding: 13px;
+    display: flex;
+    gap: 10px;
+    margin: 0 0 20px;
+}
+
+.chat-item img {
+    width: 80px;
+    height: 85px;
+    border-radius: 12px;
+    flex-shrink: 0;
+}
+
+.chat-item>div {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    align-items: flex-start;
+    min-width: 0;
+}
+
+.chat-item b {
+    font-size: 13px;
+}
+
+.chat-item strong {
+    font-size: 18px;
+    color: var(--blue);
+}
+
+.chat-item .checked-badge {
+    font-size: 11px;
+}
+
+.chat-date {
+    text-align: center;
+    color: var(--muted);
+    font-size: 10px;
+    margin: 12px 0 18px;
+}
+
+.messages {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.message {
+    max-width: 76%;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 13px 14px;
+    border-radius: 18px;
+    align-self: flex-start;
+}
+
+.message.mine {
+    color: #fff;
+    background: var(--blue);
+    border-color: var(--blue);
+    align-self: flex-end;
+    border-bottom-right-radius: 4px;
+}
+
+.message.theirs {
+    border-bottom-left-radius: 4px;
+}
+
+.message p {
+    font-size: 13px;
+    line-height: 1.42;
+}
+
+.message small {
+    display: block;
+    font-size: 9px;
+    text-align: right;
+    margin-top: 8px;
+}
+
+.message.mine small {
+    color: #bacbff;
+}
+
+.chat-pickup {
+    margin: 18px 0;
+    padding: 15px;
+    display: flex;
+    gap: 11px;
+    align-items: flex-start;
+    color: var(--blue);
+}
+
+.chat-pickup>span {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    color: var(--ink);
+}
+
+.chat-pickup b {
+    font-size: 13px;
+}
+
+.chat-pickup small {
+    font-size: 11px;
+    line-height: 1.6;
+}
+
+.chat-compose {
+    background: var(--surface);
+    height: 53px;
+    border-radius: 28px;
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 0 9px 0 14px;
+    color: var(--blue);
+}
+
+.chat-compose input {
+    border: 0;
+    min-width: 0;
+    flex: 1;
+    background: transparent;
+    color: var(--ink);
+    outline: 0;
+}
+
+.chat-compose button {
+    width: 35px;
+    height: 35px;
+    border-radius: 50%;
+    border: 0;
+    background: var(--blue);
+    color: #fff;
+    display: grid;
+    place-items: center;
+}
+
+
+/* Long links and messages should not widen the chat view. */
+.chat-panel,
+.messages,
+.message {
+    min-width: 0;
+}
+
+.message p {
+    overflow-wrap: anywhere;
+}

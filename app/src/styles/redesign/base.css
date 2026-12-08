@@ -1,0 +1,84 @@
+/* UMLoop desktop layout and its dark variant. */
+:root {
+    --bg: #f7f8fa;
+    --surface: #ffffff;
+    --ink: #17213e;
+    --muted: #747d90;
+    --blue: #223a82;
+    --yellow: #ffce00;
+    --red: #c6193e;
+    --border: #e5e8ed;
+    --shadow: 0 2px 8px rgba(19, 30, 51, .025);
+    --soft: #eef1f9;
+    --warn: #fff7d6;
+}
+
+html[data-theme="dark"] {
+    --bg: #0c1223;
+    --surface: #17213a;
+    --ink: #f5f6fb;
+    --muted: #a0aac2;
+    --blue: #afc4ff;
+    --red: #d11948;
+    --border: #2b3750;
+    --shadow: 0 2px 10px rgba(0, 0, 0, .12);
+    --soft: #233351;
+    --warn: #302d20;
+}
+
+body { background: var(--bg); color: var(--ink); font-size: 13px; }
+h1, h2, h3, h4 { color: var(--ink); }
+h1 { font-size: clamp(24px, 2.2vw, 33px); letter-spacing: -.9px; }
+h2 { font-size: 21px; letter-spacing: -.3px; }
+h3 { font-size: 17px; }
+h4 { font-size: 13px; }
+small { color: var(--muted); }
+hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
+button, select, input, textarea { color: inherit; }
+.new-layout { display: flex; flex-direction: column; min-height: 100vh; width: 100%; background: var(--bg); }
+.new-layout .mobile-header, .new-layout .bottom-nav { display: none !important; }
+.new-layout .page-body, .new-layout .page-body.with-fixed-action {
+    flex: 1;
+    width: min(100%, 1450px);
+    max-width: 1450px;
+    margin: 0 auto;
+    padding: 30px clamp(20px, 4.8vw, 72px) 76px;
+}
+.new-layout .page-body > * { min-width: 0; }
+.page-crumb { color: var(--muted); font-size: 11px; margin-bottom: 12px; }
+.heading-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 22px; margin-bottom: 26px; }
+.heading-row p { color: var(--muted); margin-top: 9px; font-size: 13px; }
+.heading-row h1 { font-weight: 800; }
+.inline-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.outline-action, .plain-button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    border: 1px solid var(--border); border-radius: 7px; padding: 10px 15px;
+    background: var(--surface); font-size: 12px; font-weight: 650;
+    text-align: center; color: var(--ink); cursor: pointer; line-height: 1.25;
+}
+.outline-action:hover, .plain-button:hover { border-color: var(--red); }
+.full-width { width: 100%; }
+.white-card { border-radius: 11px; background: var(--surface); border-color: var(--border); box-shadow: var(--shadow); }
+.primary-button, .secondary-button {
+    width: auto; min-height: 40px; height: auto; padding: 11px 16px;
+    border-radius: 7px; font-size: 12px; font-weight: 700; transition: filter .14s ease;
+}
+.primary-button { background: var(--red); border-color: var(--red); color: #fff; }
+.primary-button:hover { transform: none; filter: brightness(1.07); }
+.secondary-button { background: var(--surface); border-color: var(--border); color: var(--ink); }
+.secondary-button:hover { background: var(--soft); }
+.yellow-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: var(--yellow); color: #16203e; border: 0; border-radius: 7px; font-size: 12px; font-weight: 750; padding: 11px; cursor: pointer; }
+.yellow-button:disabled { opacity: .5; }
+.chip { min-height: 29px; padding: 6px 12px; background: transparent; border: 1px solid transparent; border-radius: 100px; color: var(--muted); font-weight: 650; font-size: 11px; }
+.chip.active { color: var(--red); border-color: #edc1ca; background: #fdf0f3; }
+html[data-theme="dark"] .chip.active { background: #401d31; border-color: #714058; color: #ff96ad; }
+.subtle-tag { display: inline-flex; align-items: center; width: fit-content; border: 1px solid #edc1ca; border-radius: 30px; padding: 5px 9px; color: var(--red); font-size: 10px; font-weight: 700; }
+.aside-muted { font-size: 11px; color: var(--muted); line-height: 1.7; }
+.info-strip, .safety-note { display: flex; align-items: flex-start; gap: 10px; padding: 15px; border-radius: 7px; background: var(--soft); font-size: 12px; }
+.info-strip svg, .safety-note svg { flex-shrink: 0; color: var(--blue); }
+.info-strip b, .safety-note b { display: block; color: var(--ink); font-size: 12px; }
+.info-strip p, .safety-note p { color: var(--muted); margin-top: 4px; font-size: 11px; }
+.safety-note { background: var(--warn); }
+.section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 15px; }
+.section-heading p { color: var(--muted); font-size: 12px; margin-top: 6px; }
+
