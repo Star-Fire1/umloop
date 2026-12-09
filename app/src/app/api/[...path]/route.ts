@@ -1513,18 +1513,46 @@ async function handleRequest(
       return withCors(req, NextResponse.json(txList, { status: 200 }));
     }
 
+    
     if (method === "POST" && routePath === "/transactions/boost") {
-      // QR payment is not verified by a payment provider yet.
-      return NextResponse.json(
-  {
-    ok: true,
-    listingId,
-    is_boosted: true,
-    qrUrl: process.env.NEXT_PUBLIC_BOOST_QR_URL || "/images/boost-qr.png",
-    message: "Listing boosted successfully.",
-  },
-  { status: 200 }
-);
+      if (!session) return errorResponse(req, "Authentication required.", 401);
+      const body = await req.json().catch(() => ({}));
+      const listingId = String(body.listingId || body.listing_id || "").trim();
+      const amount = Number(body.amount ?? 5);
+      if (!listingId || Number.isNaN(amount) || amount <= 0) {
+        return errorResponse(req, "Valid listingId and positive payment amount are required.", 400);
+      }
+
+      const txId = crypto.randomUUID();
+      const listingRef = adminDb.collection("listings").doc(listingId);
+      const txRef = adminDb.collection("transactions").doc(txId);
+
+      const boostRecord = await adminDb.runTransaction(async (tx) => {
+        const lSnap = await tx.get(listingRef);
+        if (!lSnap.exists) throw new Error("NOT_FOUND");
+        const listing = lSnap.data() as StoredListing;
+        if (listing.owner_email.toLowerCase() !== session.email.toLowerCase()) {
+          throw new Error("FORBIDDEN");
+        }
+
+        const boostedUntil = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+        const record: BoostTransaction = {
+          id: txId,
+          listingId,
+          userEmail: session.email,
+          amount,
+          currency: "MYR",
+          paymentMethod: "QR_CODE",
+          status: "Completed",
+          createdAt: new Date().toISOString(),
+        };
+
+        tx.update(listingRef, { is_boosted: true, boosted_until: boostedUntil });
+        tx.set(txRef, record);
+        return record;
+      });
+
+      return withCors(req, NextResponse.json(boostRecord, { status: 201 }));
     }
 
     return errorResponse(req, `Endpoint ${method} ${routePath} not found`, 404);
