@@ -90,7 +90,14 @@ export function RequestTrackingScreen({ id }: { id: string }) {
                         <small>Public entrance, by the noticeboard</small>
                     </span>
                 </div>
-                <SecondaryButton onClick={() => router.push(chat?.id ? `/chat/${chat.id}` : (ensureThread(item.id) ? `/chat/${ensureThread(item.id)}` : '/inbox'))}>Chat with {item.seller} <MessageCircle size={18} /></SecondaryButton>
+                <SecondaryButton onClick={async () => {
+                    if (chat?.id) {
+                        router.push(`/chat/${chat.id}`);
+                        return;
+                    }
+                    const threadId = await ensureThread(item.id);
+                    router.push(threadId ? `/chat/${threadId}` : '/inbox');
+                }}>Chat with {item.seller} <MessageCircle size={18} /></SecondaryButton>
             </div>
             <h3>Your request journey</h3>
             {/* Mark each step using the saved request status. */}
