@@ -24,7 +24,7 @@ export function ListingEditor({ editId }: { editId?: string }) {
     const [type, setType] = useState<"sell" | "donate" | "exchange">(existing?.type || "sell");
     const [title, setTitle] = useState(existing?.title || (useApi ? "" : "Foldable study table"));
     const [price, setPrice] = useState(String(existing?.price ?? (useApi ? "" : 45)));
-    const [condition, setCondition] = useState<"Like new" | "Good">(existing?.condition || "Good");
+    const [condition, setCondition] = useState<"Like new" | "Good" | "Gently used">(existing?.condition || "Good");
     const [category, setCategory] = useState<Category>(existing?.category || "Dorm");
     const [description, setDescription] = useState(existing?.description || (useApi ? "" : "Compact foldable table, great for a small room. Sturdy legs and a few light marks on the top. Selling as I’m rearranging my study space."));
     const [pickup, setPickup] = useState(existing?.location || "Central Library");
@@ -216,9 +216,10 @@ export function ListingEditor({ editId }: { editId?: string }) {
                     <input type="number" value={price} min="1" onChange={e => setPrice(e.target.value)} required />
                 </Field>}
                 <Field label="Condition">
-                    <select value={condition} onChange={e => setCondition(e.target.value as "Like new" | "Good")}>
+                    <select value={condition} onChange={e => setCondition(e.target.value as "Like new" | "Good" | "Gently used")}>
                         <option value="Like new">Like new</option>
                         <option value="Good">Good condition</option>
+                        <option value="Gently used">Gently used</option>
                     </select>
                 </Field>
             </div>
