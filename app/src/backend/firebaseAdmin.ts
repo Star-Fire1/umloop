@@ -1,6 +1,6 @@
 import "server-only";
 
-import { applicationDefault, cert, getApps, initializeApp } from "firebase-admin/app";
+import { applicationDefault, cert, getApps, initializeApp, type ServiceAccount } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
@@ -11,8 +11,20 @@ function initializeFirebase() {
     if (existing) return existing;
 
     const credentials = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-    const serviceAccount = credentials ? JSON.parse(credentials) : null;
-    const projectId = process.env.FIREBASE_PROJECT_ID || serviceAccount?.project_id;
+    const parsedJson = credentials ? JSON.parse(credentials) : null;
+
+    const projectId = process.env.FIREBASE_PROJECT_ID || parsedJson?.project_id;
+    const clientEmail = process.env.FIREBASE_CLIENT_EMAIL || parsedJson?.client_email;
+    const rawPrivateKey = process.env.FIREBASE_PRIVATE_KEY || parsedJson?.private_key;
+    const privateKey = rawPrivateKey
+        ?.replace(/^["']|["']$/g, "")
+        .replace(/\\n/g, "\n");
+
+    const serviceAccount: ServiceAccount | null =
+        projectId && clientEmail && privateKey
+            ? { projectId, clientEmail, privateKey }
+            : parsedJson;
+
     const storageBucket = process.env.FIREBASE_STORAGE_BUCKET || process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET;
 
     return initializeApp({
