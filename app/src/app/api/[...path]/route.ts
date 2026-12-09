@@ -24,7 +24,7 @@ interface StoredListing {
   title: string;
   price: number;
   type: "sell" | "donate" | "exchange";
-  category: "Books" | "Tech" | "Fashion" | "Dorm";
+  category: "Books" | "Tech" | "Fashion" | "Dorm" | "Textile";
   reuse_category: "Exchange" | "Donation" | "Affordable Resale" | "Recyclable";
   status: "Available" | "Reserved" | "Completed" | "Removed";
   is_test: boolean;
@@ -105,7 +105,7 @@ export interface BoostTransaction {
   createdAt: string;
 }
 
-const ALLOWED_CATEGORIES = ["Books", "Tech", "Fashion", "Dorm"] as const;
+const ALLOWED_CATEGORIES = ["Books", "Tech", "Fashion", "Dorm", "Textile"] as const;
 const ALLOWED_REUSE_CATEGORIES = [
   "Exchange",
   "Donation",
