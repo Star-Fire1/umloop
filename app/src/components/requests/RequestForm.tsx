@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, Gift, MapPin, Send, ShieldCheck, X } from "lucide-react";
 import { useMarket } from "@/lib/store";
+import { useApi } from "@/lib/api/http";
 import { money, type PickupRequest } from "@/lib/data";
 import { pickupOptions } from "@/lib/format";
 import { Chip } from "@/components/ui/Chip";
@@ -57,7 +58,7 @@ export function RequestForm({ id, donation }: {
             location: pickup,
             request_status: 'Pending',
             requester_email: profile.email,
-            is_test: true
+            is_test: !useApi
         };
         setSubmitting(true);
         const created = await addRequest(r);
