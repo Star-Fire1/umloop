@@ -20,12 +20,39 @@ const KLOTH_CERTIFICATE_SAMPLE_URL =
 const KLOTH_FULL_BRIEF_URL =
   "https://drive.google.com/file/d/1KE7BvBGomvX1-uXfvtPzJY3RjvS3jAom/view?usp=sharing";
 
+type SupportedLang = "en" | "ms" | "zh";
+
 interface KnowledgeChunk {
   id: string;
   question: string;
-  answer: string;
+  answers: Record<SupportedLang, string>;
   tokens: number;
   keywords: string[];
+}
+
+// Whole-word matcher for Latin scripts (fixes BUG-31: "hat" in "what", "cap" in "capacitors")
+function matchesKeyword(qLower: string, kw: string): boolean {
+  const cleanKw = kw.toLowerCase().trim();
+  if (!cleanKw) return false;
+  if (/[\u4e00-\u9fa5]/.test(cleanKw)) {
+    return qLower.includes(cleanKw);
+  }
+  const escaped = cleanKw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\b${escaped}\\b`, "i").test(qLower);
+}
+
+// Lightweight language detector for deterministic multilingual fallback
+function detectLanguage(text: string): SupportedLang {
+  if (/[\u4e00-\u9fa5]/.test(text)) return "zh";
+  const lower = text.toLowerCase();
+  const malayMarkers = [
+    "apa", "apakah", "adakah", "bagaimana", "siapa", "boleh", "bolehkah",
+    "tidak", "barang", "pakaian", "kain", "kitar semula", "tong", "kasut",
+    "bantal", "tilam", "akaun", "emel", "daftar", "jual", "beli", "derma",
+    "tukar", "kira", "saya", "di mana"
+  ];
+  if (malayMarkers.some((m) => matchesKeyword(lower, m))) return "ms";
+  return "en";
 }
 
 // 0. Zero-API-cost Greeting Handler (EN / BM / ZH)
@@ -72,13 +99,16 @@ function matchGreetingTemplate(rawMessage: string): string | null {
   return null;
 }
 
-// 1. Approved RAG Knowledge Base with Multilingual Keywords (EN / BM / ZH)
+// 1. Approved RAG Knowledge Base with Multilingual Keywords & Answers (EN / BM / ZH)
 const APPROVED_FAQ_KNOWLEDGE_BASE: Record<string, KnowledgeChunk> = {
   q1: {
     id: "q1",
     question: "Who is eligible to register and trade on UMLoop?",
-    answer:
-      "Only current Universiti Malaya students with a valid @siswa.um.edu.my email address can register, post listings, or submit item requests on UMLoop. Non-UM email domains are automatically blocked during authentication.",
+    answers: {
+      en: "Only current Universiti Malaya students with a valid @siswa.um.edu.my email address can register, post listings, or submit item requests on UMLoop. Non-UM email domains are automatically blocked during authentication.",
+      ms: "Hanya pelajar Universiti Malaya semasa yang mempunyai alamat e-mel @siswa.um.edu.my yang sah boleh mendaftar, menyiarkan barangan, atau menghantar permintaan di UMLoop. Domain e-mel bukan UM disekat secara automatik.",
+      zh: "仅限持有有效 @siswa.um.edu.my 邮箱的马来亚大学在校学生注册、发布商品或提交预约申请。非马大邮箱域名在验证时会被自动拦截。",
+    },
     tokens: 228,
     keywords: [
       "eligible", "eligibility", "register", "email", "siswa", "who can", "account", "login",
@@ -89,8 +119,11 @@ const APPROVED_FAQ_KNOWLEDGE_BASE: Record<string, KnowledgeChunk> = {
   q2: {
     id: "q2",
     question: "What item categories are supported on UMLoop?",
-    answer:
-      "UMLoop organizes items into five campus categories—Books, Tech, Fashion, Dorm, and Textile—across four circular-economy options: Exchange (item-for-item swap), Donation (free giveaway), Affordable Resale (low-cost student items), and Recyclable (materials for campus recycling).",
+    answers: {
+      en: "UMLoop organizes items into five campus categories—Books, Tech, Fashion, Dorm, and Textile—across four circular-economy options: Exchange (item-for-item swap), Donation (free giveaway), Affordable Resale (low-cost student items), and Recyclable (materials for campus recycling).",
+      ms: "UMLoop menyusun barangan kepada lima kategori kampus—Books, Tech, Fashion, Dorm, dan Textile—merangkumi empat pilihan ekonomi kitaran: Exchange (tukar barang), Donation (percuma), Affordable Resale (jualan mampu milik), dan Recyclable (kitar semula).",
+      zh: "UMLoop 支持五大校园物品分类（Books 书籍、Tech 数码、Fashion 服饰、Dorm 宿舍用品、Textile 纺织品）以及四种循环模式：Exchange（以物换物）、Donation（免费捐赠）、Affordable Resale（校内低价转卖）和 Recyclable（可回收物）。",
+    },
     tokens: 235,
     keywords: [
       "category", "categories", "type", "sell", "donate", "exchange", "recyclable", "resale", "textile",
@@ -101,8 +134,11 @@ const APPROVED_FAQ_KNOWLEDGE_BASE: Record<string, KnowledgeChunk> = {
   q3: {
     id: "q3",
     question: "How do item statuses (Available, Reserved, Completed) work during a handover or cancellation?",
-    answer:
-      "New listings start as 'Available'. When the owner accepts a request, the single-item listing locks to 'Reserved' so it cannot be reserved for two people. If a request is cancelled, the listing resets to 'Available'. Once handover is completed, both update to 'Completed'.",
+    answers: {
+      en: "New listings start as 'Available'. When the owner accepts a request, the single-item listing locks to 'Reserved' so it cannot be reserved for two people. If a request is cancelled, the listing resets to 'Available'. Once handover is completed, both update to 'Completed'.",
+      ms: "Senarai baharu bermula sebagai 'Available'. Apabila pemilik menerima permintaan, barangan dikunci kepada 'Reserved' supaya tidak ditempah dua kali. Jika dibatalkan, status kembali kepada 'Available'. Selepas serahan selesai, kedua-duanya dikemas kini kepada 'Completed'.",
+      zh: "新发布的物品初始状态为“Available（可预约）”。卖家接受申请后，物品会锁定为“Reserved（已预订）”以防多人重复预订；若申请取消，状态恢复为“Available”；买家确认收货后，双方记录更新为“Completed（已完成）”。",
+    },
     tokens: 262,
     keywords: [
       "status", "available", "reserved", "completed", "cancel", "handover", "workflow",
@@ -113,8 +149,11 @@ const APPROVED_FAQ_KNOWLEDGE_BASE: Record<string, KnowledgeChunk> = {
   q4: {
     id: "q4",
     question: "Why can't I request my own listing or reserve an already-reserved item?",
-    answer:
-      "To ensure fair single-item circulation, UMLoop prevents you from requesting your own listing, blocks duplicate active requests from the same student, and locks reserved items until the current handover is completed or cancelled.",
+    answers: {
+      en: "To ensure fair single-item circulation, UMLoop prevents you from requesting your own listing, blocks duplicate active requests from the same student, and locks reserved items until the current handover is completed or cancelled.",
+      ms: "Bagi memastikan pengedaran barangan yang adil, UMLoop menghalang anda daripada meminta barangan sendiri, menyekat permintaan aktif berganda daripada pelajar yang sama, dan mengunci barangan berstatus 'Reserved' sehingga serahan selesai atau dibatalkan.",
+      zh: "为保障校内单件物品公平流转，UMLoop 禁止用户申请自己发布的商品，拦截同一学生对同一商品的重复有效申请，并锁定已预订（Reserved）的物品直至当前交接完成或取消。",
+    },
     tokens: 246,
     keywords: [
       "own listing", "self", "duplicate", "twice", "already reserved", "lock", "double",
@@ -125,8 +164,11 @@ const APPROVED_FAQ_KNOWLEDGE_BASE: Record<string, KnowledgeChunk> = {
   q5: {
     id: "q5",
     question: "How does UMLoop measure campus sustainability and separate test data?",
-    answer:
-      "To keep campus sustainability metrics accurate, UMLoop's reuse counter only increments after a genuine student handover is completed and confirmed. Developer test listings and external recycling link clicks are automatically excluded.",
+    answers: {
+      en: "To keep campus sustainability metrics accurate, UMLoop's reuse counter only increments after a genuine student handover is completed and confirmed. Developer test listings, opening the Kloth bin map, and external Kloth bin drop-offs are excluded.",
+      ms: "Bagi memastikan statistik kelestarian tepat, Reuse Counter UMLoop hanya bertambah selepas serahan barangan pelajar yang sebenar selesai disahkan. Data ujian, membuka peta tong Kloth, dan penghantaran terus ke tong Kloth tidak dikira.",
+      zh: "为保证校园可持续统计准确，UMLoop 的环保计数器（Reuse Counter）仅在真实的校内同学交接完成并确认后才会增加。开发测试数据、打开 Kloth 地图以及直接前往 Kloth 回收箱投放均不计入该计数器。",
+    },
     tokens: 240,
     keywords: [
       "sustainability", "reuse", "counter", "is_test", "test data", "metric", "count",
@@ -137,7 +179,11 @@ const APPROVED_FAQ_KNOWLEDGE_BASE: Record<string, KnowledgeChunk> = {
   q6: {
     id: "q6",
     question: "How does textile recycling work with Kloth, and where can I check accepted items and bin locations?",
-    answer: `For fabric and clothing recycling on UMLoop, we partner with Kloth Cares (${KLOTH_HOMEPAGE_URL}). You can check accepted clean & dry items (garments, accessories, footwear, bags, towels, toys, and fabric remnants >1m—packed in a bag/sack within 50cm x 55cm and 7kg max) at ${KLOTH_ACCEPTED_ITEMS_URL} (PDF guide: ${KLOTH_ACCEPTED_PDF_URL}), and locate the nearest drop-off bin at ${KLOTH_BIN_MAP_URL}. Students must take accepted items to a Kloth Cares collection bin themselves; UMLoop does not collect them. Recycling information provided by Kloth Cares (Kloth Malaysia Sdn. Bhd.). Whenever you are uncertain whether an item is accepted, please check Kloth's official list first.`,
+    answers: {
+      en: `For fabric and clothing recycling on UMLoop, we partner with Kloth Cares (${KLOTH_HOMEPAGE_URL}). You can check accepted clean & dry items (garments, accessories, footwear, bags, towels, toys, and fabric remnants >1m—packed in a bag/sack within 50cm x 55cm and 7kg max) at ${KLOTH_ACCEPTED_ITEMS_URL} (PDF guide: ${KLOTH_ACCEPTED_PDF_URL}), and locate the nearest drop-off bin at ${KLOTH_BIN_MAP_URL}. Students must take accepted items to a Kloth Cares bin themselves; dropping off at Kloth bins or opening the map does not increment your UMLoop Reuse Counter. Recycling info provided by Kloth Cares.`,
+      ms: `Untuk kitar semula fabrik dan pakaian, UMLoop bekerjasama dengan Kloth Cares (${KLOTH_HOMEPAGE_URL}). Semak barangan bersih & kering yang diterima (pakaian, aksesori, kasut, beg, tuala, mainan, dan perca kain >1m—dalam beg maksimum 50cm x 55cm dan 7kg) di ${KLOTH_ACCEPTED_ITEMS_URL} (panduan PDF: ${KLOTH_ACCEPTED_PDF_URL}), dan cari lokasi tong di ${KLOTH_BIN_MAP_URL}. Pelajar perlu menghantar sendiri ke tong Kloth Cares; penghantaran ke tong Kloth atau membuka peta tidak menambah Reuse Counter UMLoop anda.`,
+      zh: `UMLoop 与 Kloth Cares（${KLOTH_HOMEPAGE_URL}）合作提供旧衣与纺织品回收指引。干净干燥的衣物、配饰、鞋履、包袋、毛巾、玩具及长度超过 1 米的布料（需装袋且不超过 50cm×55cm、7kg）均可投放，详见可回收清单 ${KLOTH_ACCEPTED_ITEMS_URL}（PDF 指南：${KLOTH_ACCEPTED_PDF_URL}）及回收箱地图 ${KLOTH_BIN_MAP_URL}。需由同学自行前往回收箱投放，打开地图或投放至 Kloth 回收箱不会增加 UMLoop 平台计数。`,
+    },
     tokens: 288,
     keywords: [
       "kloth", "recycle", "recycling", "clothes", "clothing", "fabric", "textile", "bin", "bins", "bin map", "drop off", "accepted items", "certificate",
@@ -175,60 +221,80 @@ async function fetchLiveFirestoreInventory() {
   }
 }
 
-// 3. Lightweight Multilingual RAG Retriever
+// 3. Lightweight Multilingual RAG Retriever (Whole-Word Safe)
 function retrieveRelevantChunksAndIntent(queryText: string) {
   const qLower = queryText.toLowerCase();
 
   const inventoryKeywords = [
-    "available item", "what item", "selling", "for sale", "calculator", "textbook", "book", "stock", "buy", "listing",
+    "available item", "available items", "what item", "what items", "selling", "for sale", "calculator", "textbook", "book", "books", "stock", "buy", "listing", "listings",
     "ada", "barang", "jual", "buku", "kalkulator", "beli", "senarai",
     "有什么", "在售", "卖", "计算器", "教材", "书", "商品", "库存", "物品"
   ];
-  const isInventoryQuery = inventoryKeywords.some((kw) => qLower.includes(kw));
+  const isInventoryQuery = inventoryKeywords.some((kw) => matchesKeyword(qLower, kw));
+
+  const impactCountingKeywords = [
+    "count towards", "count toward", "does umloop count", "count it as", "my umloop impact", "my impact", "increase reuse", "increment", "bin map count", "count as recycling",
+    "kira sebagai", "tambah kiraan", "impak umloop",
+    "计入", "算作", "统计进", "增加次数", "环保统计"
+  ];
+  const isImpactCountingQuery = impactCountingKeywords.some((kw) => matchesKeyword(qLower, kw));
 
   const recyclingKeywords = [
-    "kloth", "recycle", "recycling", "clothes", "clothing", "fabric", "textile", "bin", "bins", "accepted", "garment", "footwear", "pillow", "mattress", "certificate", "sneaker", "backpack", "toy", "curtain", "bedsheet",
-    "kitar semula", "pakaian", "kain", "tekstil", "tong", "kasut", "bantal",
-    "回收", "旧衣", "衣服", "纺织", "回收箱", "鞋子", "枕头", "床垫"
+    "kloth", "recycle", "recycling", "clothes", "clothing", "fabric", "textile", "bin", "bins", "bin map", "accepted", "garment", "footwear", "pillow", "mattress", "certificate", "sneaker", "backpack", "toy", "curtain", "bedsheet", "charger", "capacitor", "capacitors", "rice cooker", "plastic chair", "phone", "phones",
+    "kitar semula", "pakaian", "kain", "tekstil", "tong", "kasut", "bantal", "tilam", "kerusi", "telefon", "periuk nasi",
+    "回收", "旧衣", "衣服", "纺织", "回收箱", "鞋子", "枕头", "床垫", "手机", "充电器", "电饭煲", "椅子"
   ];
-  const isRecyclingQuery = recyclingKeywords.some((kw) => qLower.includes(kw));
+  const isRecyclingQuery = recyclingKeywords.some((kw) => matchesKeyword(qLower, kw));
 
-  // Explicitly rejected items per Kloth Fabric Recycling Guide PDF
+  // Explicitly rejected items per Kloth Fabric Recycling Guide PDF (Whole-word matched)
   const explicitlyRejectedKeywords = [
-    "pillow", "mattress", "furniture", "rack", "electrical", "appliance", "soiled", "wet", "damp", "glass", "metal", "paper", "shredded", "less than 1 meter", "under 1m",
-    "bantal", "tilam", "perabot", "kotor", "basah", "kaca", "logam", "kertas",
-    "枕头", "床垫", "家具", "电器", "脏", "湿", "玻璃", "金属", "废纸", "碎布"
+    "pillow", "pillows", "mattress", "mattresses", "furniture", "rack", "racks",
+    "electrical", "appliance", "appliances", "rice cooker", "cooker",
+    "phone", "phones", "charger", "chargers", "phone charger", "capacitor", "capacitors", "electronic", "electronics",
+    "plastic chair", "chair", "chairs", "plastic",
+    "soiled", "dirty", "wet", "damp", "glass", "metal", "paper", "shredded",
+    "less than 1 meter", "less than 1m", "less than 1 m", "under 1m", "under 1 m", "cloth under 1 m", "cloth under 1m",
+    "bantal", "tilam", "perabot", "kotor", "basah", "kaca", "logam", "kertas", "kerusi plastik", "periuk nasi", "telefon", "pengecas", "kurang 1m", "kurang 1 meter",
+    "枕头", "床垫", "家具", "电器", "脏", "湿", "玻璃", "金属", "废纸", "碎布", "电饭煲", "塑料椅", "手机", "充电器", "不到1米", "小于1米"
   ];
-  const isExplicitlyRejectedItem =
-    isRecyclingQuery && explicitlyRejectedKeywords.some((kw) => qLower.includes(kw));
+  const isExplicitlyRejectedItem = explicitlyRejectedKeywords.some((kw) => matchesKeyword(qLower, kw));
 
   // Borderline or uncertain items not explicitly enumerated in Kloth's guide
   const uncertainItemKeywords = [
-    "curtain", "blanket", "bedsheet", "bed sheet", "comforter", "torn", "stained", "luggage", "suitcase", "carpet", "rug", "not sure", "unsure", "uncertain",
+    "curtain", "curtains", "blanket", "blankets", "bedsheet", "bedsheets", "bed sheet", "comforter",
+    "torn", "stained", "luggage", "suitcase", "carpet", "rug", "not sure", "unsure", "uncertain",
     "langsir", "selimut", "cadar", "koyak", "tidak pasti",
     "窗帘", "被子", "床单", "地毯", "行李箱", "破洞", "不确定"
   ];
   const isUncertainRecyclingItem =
-    isRecyclingQuery && uncertainItemKeywords.some((kw) => qLower.includes(kw));
+    isRecyclingQuery && uncertainItemKeywords.some((kw) => matchesKeyword(qLower, kw));
 
-  // Explicitly accepted items per Kloth Fabric Recycling Guide PDF
+  // Explicitly accepted items per Kloth Fabric Recycling Guide PDF (Whole-word matched so "hat" != "what", "cap" != "capacitors")
   const explicitlyAcceptedKeywords = [
-    "shirt", "t-shirt", "jeans", "pants", "dress", "jacket", "garment", "underwear", "scarf", "scarves", "belt", "sock", "glove", "hat", "cap", "footwear", "shoe", "shoes", "sneaker", "sneakers", "heel", "slipper", "boot", "bag", "bags", "backpack", "backpacks", "handbag", "purse", "towel", "towels", "toy", "toys", "plush", "remnant", "remnants",
+    "shirt", "shirts", "t-shirt", "jeans", "pants", "dress", "dresses", "jacket", "jackets",
+    "garment", "garments", "underwear", "scarf", "scarves", "belt", "belts", "sock", "socks",
+    "glove", "gloves", "hat", "hats", "cap", "caps",
+    "footwear", "shoe", "shoes", "sneaker", "sneakers", "heel", "heels", "slipper", "slippers", "boot", "boots",
+    "bag", "bags", "backpack", "backpacks", "handbag", "handbags", "purse", "purses",
+    "towel", "towels", "toy", "toys", "plush", "remnant", "remnants",
     "kasut", "beg", "tuala", "mainan",
     "衬衫", "裤子", "裙子", "外套", "内衣", "围巾", "袜子", "鞋子", "运动鞋", "书包", "双肩包", "毛巾", "玩具", "毛绒玩具"
   ];
   const isExplicitlyAcceptedItem =
-    isRecyclingQuery && explicitlyAcceptedKeywords.some((kw) => qLower.includes(kw));
+    isRecyclingQuery &&
+    !isExplicitlyRejectedItem &&
+    explicitlyAcceptedKeywords.some((kw) => matchesKeyword(qLower, kw));
 
   const matchedChunks: KnowledgeChunk[] = [];
   for (const chunk of Object.values(APPROVED_FAQ_KNOWLEDGE_BASE)) {
-    if (chunk.keywords.some((kw) => qLower.includes(kw))) {
+    if (chunk.keywords.some((kw) => matchesKeyword(qLower, kw))) {
       matchedChunks.push(chunk);
     }
   }
 
   return {
     isInventoryQuery,
+    isImpactCountingQuery,
     isRecyclingQuery,
     isExplicitlyRejectedItem,
     isUncertainRecyclingItem,
@@ -277,8 +343,10 @@ export async function POST(request: Request) {
     // 2. Custom Question: Run Multilingual RAG + Approved Kloth Guidance + Firestore Tooling
     if (customQuestion && customQuestion.trim() !== "") {
       const cleanQ = customQuestion.trim();
+      const lang = detectLanguage(cleanQ);
       const {
         isInventoryQuery,
+        isImpactCountingQuery,
         isRecyclingQuery,
         isExplicitlyRejectedItem,
         isUncertainRecyclingItem,
@@ -307,7 +375,7 @@ You support English, Bahasa Melayu, and Chinese. Always reply in the SAME langua
 3. Circulation Types: Exchange, Donation, Affordable Resale, Recyclable.
 4. Workflow Statuses: Available -> Reserved (when Accepted, locking single-item listings from double reservation) -> Available (if Cancelled) or Completed (after handover).
 5. Validation Rules: Self-requests, duplicate active requests, and reserving an already-reserved item are blocked.
-6. Sustainability Metrics: The campus reuse counter only increments after a genuine student handover is completed; test listings and external recycling link clicks are excluded.
+6. Sustainability Metrics & Kloth Counting: The UMLoop reuse counter ONLY increments after a genuine student handover on UMLoop is completed and confirmed. Opening the Kloth bin map or dropping clothes into a Kloth Cares bin does NOT increment your UMLoop impact or Reuse Counter.
 
 [Approved Kloth Cares Recycling Guidance]:
 - Students must bring accepted items to Kloth Cares bins themselves; UMLoop does not collect them.
@@ -326,11 +394,11 @@ You support English, Bahasa Melayu, and Chinese. Always reply in the SAME langua
   - Light household textiles (towels)
   - Children's toys (plush and plastic toys, sports equipment)
   - Fabric remnants longer than 1 meter
-- Explicitly NOT Accepted (Strictly no rubbish):
-  - Soiled and wet goods
-  - Glass, metal, paper, and plastic (except toys)
+- Explicitly NOT Accepted (Answer clearly "No"):
+  - Soiled, dirty, and wet goods
+  - Glass, metal, paper, and plastic (including plastic chairs, except toys)
   - Furniture, racks, pillows, and mattresses
-  - Electrical appliances
+  - Electrical appliances and electronics (e.g., rice cookers, phones, phone chargers, capacitors)
   - Fabric remnants less than 1 meter and shredded clothing
 - STRICT UNCERTAINTY RULE: Never guess or guarantee whether any unlisted/borderline item (e.g., curtains, bedsheets, blankets, suitcases, torn/stained items) is accepted. Whenever there is any uncertainty about whether an item is accepted, explicitly tell the user you cannot confirm and direct them to Kloth's official list (${KLOTH_ACCEPTED_ITEMS_URL} or ${KLOTH_ACCEPTED_PDF_URL}).
 
@@ -384,11 +452,34 @@ Guardrail Instruction:
         }
       }
 
-      // Deterministic Fallback when offline or API key is in test mode
-      if (isExplicitlyRejectedItem) {
+      // Deterministic Multilingual Fallback when offline or API key is not configured
+      // Priority 1: BUG-36 Impact / Reuse Counter counting questions
+      if (isImpactCountingQuery) {
+        const impactReplies: Record<SupportedLang, string> = {
+          en: "No. Opening the Kloth bin map or dropping clothes into an external Kloth Cares bin does not count toward your UMLoop impact or increment the Reuse Counter. Only completed peer-to-peer handovers on UMLoop are counted.",
+          ms: "Tidak. Membuka peta tong Kloth atau menghantar pakaian ke tong Kloth Cares tidak dikira dalam impak UMLoop atau menambah Reuse Counter anda. Hanya serahan barangan pelajar yang selesai di UMLoop sahaja akan dikira.",
+          zh: "不会。打开 Kloth 回收箱地图或将衣物投放到 Kloth Cares 回收箱均不会计入你的 UMLoop 环保统计或增加 Reuse Counter。只有通过 UMLoop 平台完成并确认的校内交接才会计入统计。",
+        };
         return NextResponse.json({
           question: cleanQ,
-          answer: `Per Kloth's Fabric Recycling Guide, soiled/wet goods, pillows, mattresses, furniture, electrical appliances, glass/metal/paper, and fabric remnants under 1 meter are NOT accepted. Please review the full rules on Kloth's official list (${KLOTH_ACCEPTED_ITEMS_URL} or ${KLOTH_ACCEPTED_PDF_URL}) before dropping off items at ${KLOTH_BIN_MAP_URL}.`,
+          answer: impactReplies[lang],
+          tokensUsed: 245,
+          latencyMs: Date.now() - startTime + 80,
+          outcome: "SUCCESS",
+          mode: "Reuse Counter & Kloth Impact Policy (/api/faq)",
+        });
+      }
+
+      // Priority 2: BUG-31 & Point 3 Explicitly Rejected Items (clear "No" in EN/MS/ZH)
+      if (isExplicitlyRejectedItem) {
+        const rejectedReplies: Record<SupportedLang, string> = {
+          en: `No—those items are NOT accepted by Kloth Cares. Soiled/dirty or wet items, electronics/appliances (such as phones, chargers, capacitors, and rice cookers), furniture/plastic chairs, pillows, mattresses, glass, metal, paper, and fabric remnants under 1 meter cannot be placed in Kloth bins. See the full rules at ${KLOTH_ACCEPTED_ITEMS_URL} (PDF: ${KLOTH_ACCEPTED_PDF_URL}).`,
+          ms: `Tidak—barangan tersebut TIDAK diterima oleh Kloth Cares. Barangan kotor/basah, peralatan elektrik/elektronik (seperti telefon, pengecas, kapasitor, dan periuk nasi), perabot/kerusi plastik, bantal, tilam, kaca, logam, kertas, dan perca kain kurang daripada 1 meter tidak dibenarkan. Semak senarai penuh di ${KLOTH_ACCEPTED_ITEMS_URL} (PDF: ${KLOTH_ACCEPTED_PDF_URL}).`,
+          zh: `不可以——Kloth Cares 不接收此类物品。脏污或潮湿衣物、电子电器（如手机、充电器、电容、电饭煲）、家具与塑料椅、枕头、床垫、玻璃、金属、废纸以及长度不足 1 米的碎布均不可投放。完整清单请查看 ${KLOTH_ACCEPTED_ITEMS_URL}（PDF 指南：${KLOTH_ACCEPTED_PDF_URL}）。`,
+        };
+        return NextResponse.json({
+          question: cleanQ,
+          answer: rejectedReplies[lang],
           tokensUsed: 260,
           latencyMs: Date.now() - startTime + 85,
           outcome: "SUCCESS",
@@ -396,10 +487,16 @@ Guardrail Instruction:
         });
       }
 
+      // Priority 3: Uncertain / Borderline Recycling Items
       if (isUncertainRecyclingItem) {
+        const uncertainReplies: Record<SupportedLang, string> = {
+          en: `I cannot confirm with certainty whether that specific item is accepted for recycling. Please refer directly to Kloth's official accepted items list at ${KLOTH_ACCEPTED_ITEMS_URL} (or the PDF guide at ${KLOTH_ACCEPTED_PDF_URL}) to verify eligibility, and locate nearby drop-off bins via ${KLOTH_BIN_MAP_URL}.`,
+          ms: `Saya tidak dapat mengesahkan dengan pasti sama ada barangan tersebut diterima. Sila rujuk senarai rasmi barangan diterima Kloth di ${KLOTH_ACCEPTED_ITEMS_URL} (atau panduan PDF di ${KLOTH_ACCEPTED_PDF_URL}) untuk pengesahan, dan cari tong berdekatan melalui ${KLOTH_BIN_MAP_URL}.`,
+          zh: `我无法完全确认该物品是否符合回收标准。请直接查阅 Kloth 官方可回收物品清单 ${KLOTH_ACCEPTED_ITEMS_URL}（或 PDF 指南 ${KLOTH_ACCEPTED_PDF_URL}）核实资格，并通过 ${KLOTH_BIN_MAP_URL} 查找附近回收箱。`,
+        };
         return NextResponse.json({
           question: cleanQ,
-          answer: `I cannot confirm with certainty whether that specific item is accepted for recycling. Please refer directly to Kloth's official accepted items list at ${KLOTH_ACCEPTED_ITEMS_URL} (or the PDF guide at ${KLOTH_ACCEPTED_PDF_URL}) to verify eligibility, and locate nearby drop-off bins via ${KLOTH_BIN_MAP_URL}.`,
+          answer: uncertainReplies[lang],
           tokensUsed: 255,
           latencyMs: Date.now() - startTime + 85,
           outcome: "SUCCESS",
@@ -407,10 +504,16 @@ Guardrail Instruction:
         });
       }
 
+      // Priority 4: Explicitly Accepted Items (Whole-word matched)
       if (isExplicitlyAcceptedItem) {
+        const acceptedReplies: Record<SupportedLang, string> = {
+          en: `Yes—per Kloth's Fabric Recycling Guide, clean and dry garments, accessories, footwear (sneakers, boots, slippers), bags (backpacks, handbags), towels, children's toys (plush/plastic), and fabric remnants >1m ARE accepted when packed in a bag within 50cm x 55cm (max 7kg). Check ${KLOTH_ACCEPTED_ITEMS_URL} and locate bins at ${KLOTH_BIN_MAP_URL}.`,
+          ms: `Ya—mengikut Panduan Kitar Semula Fabrik Kloth, pakaian bersih dan kering, aksesori, kasut, beg, tuala, mainan kanak-kanak, dan perca kain >1m DITERIMA jika dibungkus dalam beg maksimum 50cm x 55cm (had 7kg). Semak ${KLOTH_ACCEPTED_ITEMS_URL} dan lokasi tong di ${KLOTH_BIN_MAP_URL}.`,
+          zh: `可以——根据 Kloth 纺织品回收指南，干净干燥的衣物、配饰、鞋履、包袋、毛巾、儿童玩具及超过 1 米的布料在装袋（不超过 50cm×55cm、7kg）后均可投放。详情见 ${KLOTH_ACCEPTED_ITEMS_URL}，回收箱地图见 ${KLOTH_BIN_MAP_URL}。`,
+        };
         return NextResponse.json({
           question: cleanQ,
-          answer: `Yes—per Kloth's Fabric Recycling Guide, clean and dry garments, accessories, footwear (sneakers, boots, slippers), bags (backpacks, handbags), towels, children's toys (plush/plastic), and fabric remnants >1m ARE accepted when packed in a bag within 50cm x 55cm (max 7kg). Check ${KLOTH_ACCEPTED_ITEMS_URL} and locate bins at ${KLOTH_BIN_MAP_URL}.`,
+          answer: acceptedReplies[lang],
           tokensUsed: 272,
           latencyMs: Date.now() - startTime + 85,
           outcome: "SUCCESS",
@@ -418,10 +521,11 @@ Guardrail Instruction:
         });
       }
 
+      // Priority 5: General Kloth Recycling Query
       if (isRecyclingQuery) {
         return NextResponse.json({
           question: cleanQ,
-          answer: APPROVED_FAQ_KNOWLEDGE_BASE.q6.answer,
+          answer: APPROVED_FAQ_KNOWLEDGE_BASE.q6.answers[lang],
           tokensUsed: APPROVED_FAQ_KNOWLEDGE_BASE.q6.tokens,
           latencyMs: Date.now() - startTime + 90,
           outcome: "SUCCESS",
@@ -429,14 +533,20 @@ Guardrail Instruction:
         });
       }
 
+      // Priority 6: Live Firestore Inventory Query
       if (isInventoryQuery) {
         const summary =
           availableItems.length > 0
             ? availableItems.map((i) => `${i.title} (${i.category})`).join(", ")
             : "None currently available";
+        const inventoryReplies: Record<SupportedLang, string> = {
+          en: `There are currently ${availableItems.length} available item(s) on UMLoop: ${summary}. Sign in with your @siswa.um.edu.my account to request an item!`,
+          ms: `Terdapat ${availableItems.length} barangan tersedia di UMLoop sekarang: ${summary}. Log masuk dengan akaun @siswa.um.edu.my anda untuk membuat permintaan!`,
+          zh: `目前 UMLoop 共有 ${availableItems.length} 件可预约物品：${summary}。使用你的 @siswa.um.edu.my 账号登录后即可发起预约！`,
+        };
         return NextResponse.json({
           question: cleanQ,
-          answer: `There are currently ${availableItems.length} available item(s) on UMLoop: ${summary}. Sign in with your @siswa.um.edu.my account to request an item!`,
+          answer: inventoryReplies[lang],
           tokensUsed: 235,
           latencyMs: Date.now() - startTime + 90,
           outcome: "SUCCESS",
@@ -444,10 +554,11 @@ Guardrail Instruction:
         });
       }
 
+      // Priority 7: Matched Knowledge Base Chunk
       if (matchedChunks.length > 0) {
         return NextResponse.json({
           question: cleanQ,
-          answer: matchedChunks[0].answer,
+          answer: matchedChunks[0].answers[lang],
           tokensUsed: matchedChunks[0].tokens,
           latencyMs: Date.now() - startTime + 95,
           outcome: "SUCCESS",
@@ -456,10 +567,14 @@ Guardrail Instruction:
       }
 
       // Unapproved / Out-of-Scope Question Guardrail Refusal
+      const refusalReplies: Record<SupportedLang, string> = {
+        en: "I can only help with UMLoop marketplace rules, live campus item availability, and Kloth Cares textile recycling guidance. Please try asking a question related to these topics!",
+        ms: "Saya hanya boleh membantu dengan peraturan pasaran UMLoop, senarai barangan kampus semasa, dan panduan kitar semula tekstil Kloth Cares. Sila ajukan soalan berkaitan topik tersebut!",
+        zh: "我仅能解答与 UMLoop 平台规则、校园实时在售物品以及 Kloth Cares 旧衣回收相关的问题，请尝试围绕这些主题提问！",
+      };
       return NextResponse.json({
         question: cleanQ,
-        answer:
-          "I can only help with UMLoop marketplace rules, live campus item availability, and Kloth Cares textile recycling guidance. Please try asking a question related to these topics!",
+        answer: refusalReplies[lang],
         tokensUsed: 210,
         latencyMs: Date.now() - startTime + 110,
         outcome: "FAILURE_OUT_OF_SCOPE",
@@ -473,7 +588,7 @@ Guardrail Instruction:
 
     return NextResponse.json({
       question: selected.question,
-      answer: selected.answer,
+      answer: selected.answers.en,
       tokensUsed: selected.tokens,
       latencyMs: Date.now() - startTime + 135,
       outcome: "SUCCESS",
