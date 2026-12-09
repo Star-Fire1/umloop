@@ -28,6 +28,50 @@ interface KnowledgeChunk {
   keywords: string[];
 }
 
+// 0. Zero-API-cost Greeting Handler (EN / BM / ZH)
+function matchGreetingTemplate(rawMessage: string): string | null {
+  const text = rawMessage.trim();
+
+  const isEnglishGreeting =
+    /^(hi|hello|hey|yo|greetings|good\s*(morning|afternoon|evening))[!！.。?？,，\s]*$/i.test(text);
+  const isMalayGreeting =
+    /^(hai|helo|selamat\s*(pagi|tengah\s*hari|petang|malam)|apa\s*khabar)[!！.。?？,，\s]*$/i.test(text);
+  const isChineseGreeting =
+    /^(你好|您好|嗨|哈喽|早上好|下午好|晚上好|在吗)[!！.。?？,，\s]*$/.test(text);
+
+  if (isEnglishGreeting) {
+    return (
+      "Hi! I'm the UMLoop Campus Assistant. I can help you with:\n" +
+      "• Live Campus Inventory: Check available books, tech, fashion, dorm, and textile listings.\n" +
+      "• Platform Rules: Learn how @siswa.um.edu.my verification, requests, handovers, and the Reuse Counter work.\n" +
+      "• Textile Recycling: Find Kloth Cares bin locations at UM and check accepted clothing items.\n\n" +
+      "Note: To keep responses fast and focused, I only answer questions related to UMLoop and campus recycling (up to 5 questions per session). Try asking a specific question or tap one of the prompts above!"
+    );
+  }
+
+  if (isMalayGreeting) {
+    return (
+      "Hai! Saya Pembantu Kampus UMLoop. Saya boleh membantu anda dengan:\n" +
+      "• Senarai Barangan Semasa: Semak buku, gajet, pakaian, barang asrama, dan tekstil yang tersedia.\n" +
+      "• Peraturan Platform: Ketahui cara pengesahan @siswa.um.edu.my, permintaan barang, serahan, dan Reuse Counter.\n" +
+      "• Kitar Semula Tekstil: Lokasi tong Kloth Cares di UM dan senarai barangan yang diterima.\n\n" +
+      "Nota: Saya hanya menjawab soalan berkaitan UMLoop dan kitar semula kampus (maksimum 5 soalan setiap sesi). Sila ajukan soalan khusus atau pilih contoh di atas!"
+    );
+  }
+
+  if (isChineseGreeting) {
+    return (
+      "你好！我是 UMLoop 校园助手，可以帮你解答以下三类问题：\n" +
+      "• 实时商品检索：查询当前可交易、捐赠或交换的书籍、数码、服饰、宿舍及纺织品。\n" +
+      "• 平台规则指引：了解 @siswa.um.edu.my 邮箱认证、预约申请、线下面交及环保统计规则。\n" +
+      "• 旧衣回收指南：查询马来亚大学校内 Kloth Cares 回收箱位置及可投放衣物标准。\n\n" +
+      "规则说明：为保证回复准确高效，我仅回答与 UMLoop 平台及校园回收相关的问题（每次会话最多 5 次提问）。你可以直接输入具体问题，或点击上方快捷示例开始！"
+    );
+  }
+
+  return null;
+}
+
 // 1. Approved RAG Knowledge Base with Multilingual Keywords (EN / BM / ZH)
 const APPROVED_FAQ_KNOWLEDGE_BASE: Record<string, KnowledgeChunk> = {
   q1: {
@@ -46,12 +90,12 @@ const APPROVED_FAQ_KNOWLEDGE_BASE: Record<string, KnowledgeChunk> = {
     id: "q2",
     question: "What item categories are supported on UMLoop?",
     answer:
-      "UMLoop supports four campus circular-economy categories: Exchange (item-for-item swap), Donation (free giveaway), Affordable Resale (low-cost student items), and Recyclable (materials for campus recycling).",
+      "UMLoop organizes items into five campus categories—Books, Tech, Fashion, Dorm, and Textile—across four circular-economy options: Exchange (item-for-item swap), Donation (free giveaway), Affordable Resale (low-cost student items), and Recyclable (materials for campus recycling).",
     tokens: 235,
     keywords: [
-      "category", "categories", "type", "sell", "donate", "exchange", "recyclable", "resale",
+      "category", "categories", "type", "sell", "donate", "exchange", "recyclable", "resale", "textile",
       "kategori", "jenis", "derma", "tukar",
-      "分类", "类别", "种类", "捐赠", "交换", "转卖"
+      "分类", "类别", "种类", "捐赠", "交换", "转卖", "纺织"
     ],
   },
   q3: {
@@ -70,7 +114,7 @@ const APPROVED_FAQ_KNOWLEDGE_BASE: Record<string, KnowledgeChunk> = {
     id: "q4",
     question: "Why can't I request my own listing or reserve an already-reserved item?",
     answer:
-      "To ensure fair single-item circulation, UMLoop blocks self-requests (owner_uid == requester_uid), prevents duplicate active requests from the same user, and locks 'Reserved' items against second reservations.",
+      "To ensure fair single-item circulation, UMLoop prevents you from requesting your own listing, blocks duplicate active requests from the same student, and locks reserved items until the current handover is completed or cancelled.",
     tokens: 246,
     keywords: [
       "own listing", "self", "duplicate", "twice", "already reserved", "lock", "double",
@@ -82,7 +126,7 @@ const APPROVED_FAQ_KNOWLEDGE_BASE: Record<string, KnowledgeChunk> = {
     id: "q5",
     question: "How does UMLoop measure campus sustainability and separate test data?",
     answer:
-      "Every listing and request carries a boolean 'is_test' flag. Our sustainability reuse counter only counts items where status == 'Completed' AND is_test == false, excluding developer test runs.",
+      "To keep campus sustainability metrics accurate, UMLoop's reuse counter only increments after a genuine student handover is completed and confirmed. Developer test listings and external recycling link clicks are automatically excluded.",
     tokens: 240,
     keywords: [
       "sustainability", "reuse", "counter", "is_test", "test data", "metric", "count",
@@ -199,11 +243,26 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { faqKey, customQuestion, sessionQueryCount = 0 } = body;
 
+    // 0. Intercept standalone greetings without calling Gemini API
+    if (customQuestion && typeof customQuestion === "string") {
+      const greetingReply = matchGreetingTemplate(customQuestion);
+      if (greetingReply) {
+        return NextResponse.json({
+          question: customQuestion.trim(),
+          answer: greetingReply,
+          tokensUsed: 0,
+          latencyMs: Date.now() - startTime + 10,
+          outcome: "SUCCESS",
+          mode: "Greeting Template (/api/faq)",
+        });
+      }
+    }
+
     // 1. Enforce Agreed Usage Limits (Max 5 queries per session)
     if (Number(sessionQueryCount) >= MAX_QUERIES_PER_SESSION) {
       return NextResponse.json({
         question: customQuestion || "Approved FAQ Query",
-        answer: `Usage Limit Reached: You have reached the maximum quota of ${MAX_QUERIES_PER_SESSION} chatbot queries per session (${MAX_TOKENS_PER_RESPONSE} tokens/query cap). Please reset or wait for the next session.`,
+        answer: `You have reached the limit of ${MAX_QUERIES_PER_SESSION} questions for this session. Please refresh the page to start a new session.`,
         tokensUsed: 0,
         latencyMs: Date.now() - startTime + 15,
         outcome: "FAILURE_USAGE_LIMIT",
@@ -239,15 +298,16 @@ export async function POST(request: Request) {
           : "No Available listings currently in Firestore.";
 
       const ragPrompt = `
-You are the official multilingual UMLoop RAG, Recycling & Inventory Assistant for Universiti Malaya students.
-You support English, Bahasa Melayu, and Chinese. Always reply in the SAME language the student used (max 95 words).
+You are the official multilingual UMLoop Campus Assistant for Universiti Malaya students.
+You support English, Bahasa Melayu, and Chinese. Always reply in the SAME language the student used (max 95 words) in friendly, natural language without exposing internal database field names.
 
-[RAG Knowledge Base - Platform Rules]:
+[Platform Rules]:
 1. Eligibility: Only @siswa.um.edu.my emails can register, post, or request items.
-2. Categories: Exchange, Donation, Affordable Resale, Recyclable.
-3. Workflow Statuses: Available -> Reserved (when Accepted, locking single-item listings from double reservation) -> Available (if Cancelled) or Completed (after handover).
-4. Validation Rules: Self-requests, duplicate Pending/Accepted requests, and reserving an already-Reserved item are blocked.
-5. Sustainability Metrics: Reuse counter only increments when status == "Completed" and is_test == false.
+2. Item Categories: Books, Tech, Fashion, Dorm, and Textile.
+3. Circulation Types: Exchange, Donation, Affordable Resale, Recyclable.
+4. Workflow Statuses: Available -> Reserved (when Accepted, locking single-item listings from double reservation) -> Available (if Cancelled) or Completed (after handover).
+5. Validation Rules: Self-requests, duplicate active requests, and reserving an already-reserved item are blocked.
+6. Sustainability Metrics: The campus reuse counter only increments after a genuine student handover is completed; test listings and external recycling link clicks are excluded.
 
 [Approved Kloth Cares Recycling Guidance]:
 - Students must bring accepted items to Kloth Cares bins themselves; UMLoop does not collect them.
@@ -259,27 +319,27 @@ You support English, Bahasa Melayu, and Chinese. Always reply in the SAME langua
 - Full Kloth Cares Fabric Recycling Brief (PDF): ${KLOTH_FULL_BRIEF_URL}
 - Complimentary Environmental Impact Certificate Sample (PDF): ${KLOTH_CERTIFICATE_SAMPLE_URL}
 - Explicitly Accepted Items (must be clean & dry, placed in a bag/sack within 50cm x 55cm and max 7kg):
-  * Garments (including men's and women's underwear)
-  * Clothing accessories (scarves, belts, socks, stockings, gloves, caps, hats, hair accessories, costume jewellery)
-  * Footwear (heels, slippers, sneakers, boots, school shoes)
-  * Bags (backpacks, school bags, purses, handbags)
-  * Light household textiles (towels)
-  * Children's toys (plush and plastic toys, sports equipment)
-  * Fabric remnants longer than 1 meter
+  - Garments (including men's and women's underwear)
+  - Clothing accessories (scarves, belts, socks, stockings, gloves, caps, hats, hair accessories, costume jewellery)
+  - Footwear (heels, slippers, sneakers, boots, school shoes)
+  - Bags (backpacks, school bags, purses, handbags)
+  - Light household textiles (towels)
+  - Children's toys (plush and plastic toys, sports equipment)
+  - Fabric remnants longer than 1 meter
 - Explicitly NOT Accepted (Strictly no rubbish):
-  * Soiled and wet goods
-  * Glass, metal, paper, and plastic (except toys)
-  * Furniture, racks, pillows, and mattresses
-  * Electrical appliances
-  * Fabric remnants less than 1 meter and shredded clothing
+  - Soiled and wet goods
+  - Glass, metal, paper, and plastic (except toys)
+  - Furniture, racks, pillows, and mattresses
+  - Electrical appliances
+  - Fabric remnants less than 1 meter and shredded clothing
 - STRICT UNCERTAINTY RULE: Never guess or guarantee whether any unlisted/borderline item (e.g., curtains, bedsheets, blankets, suitcases, torn/stained items) is accepted. Whenever there is any uncertainty about whether an item is accepted, explicitly tell the user you cannot confirm and direct them to Kloth's official list (${KLOTH_ACCEPTED_ITEMS_URL} or ${KLOTH_ACCEPTED_PDF_URL}).
 
-[Firestore Live Item Tooling - Currently Available Campus Listings]:
+[Currently Available Campus Listings]:
 ${inventoryContext}
 
 Guardrail Instruction:
-- Answer accurately using ONLY the Platform Rules, Approved Kloth Cares Recycling Guidance, and Firestore Live Item Tooling above.
-- If the question is completely unrelated to UMLoop, campus items, or Kloth recycling (e.g., weather, general trivia, coding help), begin your reply with EXACTLY "OUT_OF_SCOPE:" and politely decline.
+- Answer accurately using ONLY the Platform Rules, Approved Kloth Cares Recycling Guidance, and Available Campus Listings above.
+- If the question is completely unrelated to UMLoop, campus items, or Kloth recycling (e.g., weather, general trivia, coding help), begin your reply with EXACTLY "OUT_OF_SCOPE:" and politely decline in natural language.
 `;
 
       if (isRealGeminiKey) {
@@ -309,7 +369,7 @@ Guardrail Instruction:
           const data = await response.json();
           const rawText: string =
             data?.candidates?.[0]?.content?.parts?.[0]?.text ||
-            "OUT_OF_SCOPE: Unable to verify outside approved UMLoop FAQ rules.";
+            "OUT_OF_SCOPE: I can only help with UMLoop marketplace rules, available campus items, and Kloth Cares textile recycling guidance.";
           const isOutOfScope = rawText.trim().startsWith("OUT_OF_SCOPE:");
           const displayAnswer = rawText.replace(/^OUT_OF_SCOPE:\s*/i, "");
 
@@ -376,7 +436,7 @@ Guardrail Instruction:
             : "None currently available";
         return NextResponse.json({
           question: cleanQ,
-          answer: `Firestore Live Inventory Tooling: There are currently ${availableItems.length} 'Available' item(s) on UMLoop: ${summary}. Sign in with your @siswa.um.edu.my account to request an item!`,
+          answer: `There are currently ${availableItems.length} available item(s) on UMLoop: ${summary}. Sign in with your @siswa.um.edu.my account to request an item!`,
           tokensUsed: 235,
           latencyMs: Date.now() - startTime + 90,
           outcome: "SUCCESS",
@@ -399,7 +459,7 @@ Guardrail Instruction:
       return NextResponse.json({
         question: cleanQ,
         answer:
-          "Guardrail Refusal (Out-of-Scope): I am strictly bounded to UMLoop platform rules, Kloth Cares textile recycling guidance, and live Firestore item inventory queries.",
+          "I can only help with UMLoop marketplace rules, live campus item availability, and Kloth Cares textile recycling guidance. Please try asking a question related to these topics!",
         tokensUsed: 210,
         latencyMs: Date.now() - startTime + 110,
         outcome: "FAILURE_OUT_OF_SCOPE",
