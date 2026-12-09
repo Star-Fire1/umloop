@@ -21,7 +21,7 @@ export function ListingEditor({ editId }: { editId?: string }) {
     // Keep selected image previews with the form state.
     const [images, setImages] = useState<string[]>(existing ? (existing.images?.length ? existing.images : [existing.image]) : (useApi ? [] : ["/images/desk.jpg", "/images/desk.jpg"]));
 
-    const [type, setType] = useState<"sell" | "donate">(existing?.type || "sell");
+    const [type, setType] = useState<"sell" | "donate" | "exchange">(existing?.type || "sell");
     const [title, setTitle] = useState(existing?.title || (useApi ? "" : "Foldable study table"));
     const [price, setPrice] = useState(String(existing?.price ?? (useApi ? "" : 45)));
     const [condition, setCondition] = useState<"Like new" | "Good">(existing?.condition || "Good");
@@ -128,19 +128,19 @@ export function ListingEditor({ editId }: { editId?: string }) {
             id,
             title: title.trim(),
             type,
-            price: type === 'donate' ? 0 : Number(price),
+            price: type === 'donate' || type === 'exchange' ? 0 : Number(price),
             condition,
             category,
             description: description.trim(),
             location: pickup,
             seller: profile.name,
-            tagline: type === 'donate' ? "A little good, passed on" : "Ready for a new home",
+            tagline: type === 'donate' ? "A little good, passed on" : type === 'exchange' ? "Open to a fair swap" : "Ready for a new home",
             image: images[0] || "/images/desk.jpg",
             images,
             owner: true,
             owner_email: profile.email,
             status: existing?.status ?? "Available",
-            reuse_category: type === "donate" ? "Donation" : "Affordable Resale",
+            reuse_category: type === "donate" ? "Donation" : type === "exchange" ? "Exchange" : "Affordable Resale",
             is_test: !useApi
         };
         setSubmitting(true);
@@ -199,6 +199,7 @@ export function ListingEditor({ editId }: { editId?: string }) {
                 <div className="chip-row">
                     <Chip active={type === 'sell'} onClick={() => setType('sell')}>Buy / Sell</Chip>
                     <Chip active={type === 'donate'} onClick={() => setType('donate')}><Gift size={16} /> Donate</Chip>
+                    <Chip active={type === 'exchange'} onClick={() => setType('exchange')}>Exchange</Chip>
                 </div>
             </div>
             <Field label="Item title">
