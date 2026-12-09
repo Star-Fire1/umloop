@@ -1,0 +1,3 @@
+.page :global(.explore-grid-layout > *) {
+    min-width: 0;
+}

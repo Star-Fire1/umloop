@@ -1,0 +1,84 @@
+/* Activity */
+.segmented-tabs {
+    display: flex;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    gap: 3px;
+    padding: 3px;
+    margin: 16px 0;
+}
+
+.segmented-tabs button {
+    border: 0;
+    flex: 1;
+    border-radius: 99px;
+    background: transparent;
+    color: var(--blue);
+    font-size: 12px;
+    min-height: 35px;
+    font-weight: 650;
+}
+
+.segmented-tabs button.active {
+    color: #fff;
+    background: var(--blue);
+}
+
+.activity-card {
+    padding: 13px;
+    margin-bottom: 19px;
+}
+
+.activity-card .item-row-image {
+    height: 75px;
+    width: 78px;
+}
+
+.activity-card .item-row-info .available {
+    display: none;
+}
+
+.activity-card .item-row-info small {
+    font-size: 11px;
+}
+
+.status-between {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 7px;
+    margin: 11px 0;
+}
+
+.status-between small {
+    font-size: 11px;
+}
+
+.activity-buttons {
+    display: flex;
+    gap: 10px;
+}
+
+.activity-buttons .secondary-button {
+    min-height: 38px;
+    font-size: 12px;
+}
+
+.activity-pickup {
+    display: block;
+}
+
+.activity-pickup .checked-badge {
+    margin: 9px 0;
+}
+
+.activity-pickup>strong,.activity-pickup>small {
+    display: block;
+    margin-bottom: 4px;
+}
+
+.request-activity>.status-between {
+    margin: 12px 0;
+}
+

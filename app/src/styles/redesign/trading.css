@@ -1,0 +1,37 @@
+/* Activity and seller centre. */
+.activity-category-row { margin: -10px 0 20px; }
+.activity-workspace { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(360px, 1.8fr) minmax(170px, .75fr); gap: 16px; align-items: start; }
+.activity-list { display: flex; flex-direction: column; gap: 12px; }
+.activity-preview { display: flex; width: 100%; flex-direction: column; gap: 14px; padding: 13px; text-align: left; }
+.activity-preview.selected { border-color: #d77b94; }
+.activity-preview .next-item img { width: 76px; height: 75px; }
+.activity-preview > small { font-size: 10px; }
+.activity-timeline-card { padding: 22px; }
+.activity-timeline-card .next-item { margin-bottom: 17px; }
+.activity-step { display: flex; align-items: center; gap: 13px; padding: 13px 0; font-size: 12px; }
+.activity-step svg { color: var(--blue); flex-shrink: 0; }
+.activity-step:first-of-type svg { color: var(--red); }
+.activity-step .step-filled svg { color: var(--red); }
+.activity-timeline-card .info-strip { margin: 12px 0 19px; }
+.activity-timeline-card .inline-actions .primary-button { width: auto; }
+.activity-timeline-card > .aside-muted { margin-top: 14px; }
+.activity-support > .white-card { padding: 17px; }
+.activity-support p { color: var(--muted); font-size: 12px; margin: 14px 0; }
+.seller-items { display: flex; flex-direction: column; gap: 15px; }
+.seller-listing-row { display: grid; grid-template-columns: 1fr 190px auto; align-items: center; gap: 16px; padding: 15px; }
+.seller-listing-row .item-row { min-width: 0; }
+.seller-status { display: flex; flex-direction: column; gap: 10px; }
+.seller-centre-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 18px; }
+.seller-centre-nav { padding: 19px; display: flex; flex-direction: column; gap: 21px; align-self: start; }
+.seller-centre-nav a { font-size: 12px; font-weight: 650; }
+.seller-published { margin: -4px 0 22px; }
+.seller-centre-main > .chip-row { margin-bottom: 14px; }
+.seller-centre-list { padding: 18px; }
+.seller-centre-entry { display: flex; align-items: center; justify-content: space-between; gap: 20px; border-top: 1px solid var(--border); padding: 17px 0; }
+.seller-centre-entry > .item-row { flex: 1; }
+.seller-centre-entry-side { flex: 0 1 330px; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.seller-centre-entry-side .inline-actions { justify-content: flex-end; }
+.seller-centre-main .account-panels { margin-top: 15px; }
+.seller-hint { padding: 18px; }
+.seller-hint p { color: var(--muted); font-size: 12px; margin: 10px 0; }
+

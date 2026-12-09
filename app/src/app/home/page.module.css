@@ -1,0 +1,17 @@
+.page :global(.deck-main),
+.page :global(.deck-sidebar) {
+    min-width: 0;
+}
+
+@media (max-width: 600px) {
+    /* Let deck actions wrap on narrow phones. */
+    .page :global(.deck-buttons) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .page :global(.deck-buttons > button) {
+        min-width: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+}

@@ -1,0 +1,40 @@
+/* Wishlist, impact and the local notification feed. */
+.wishlist-workspace { display: grid; grid-template-columns: minmax(0, 3fr) minmax(210px, 1fr); gap: 22px; }
+.wishlist-workspace .wishlist-info { margin-top: 20px; }
+.wishlist-sidebar { display: flex; flex-direction: column; gap: 12px; }
+.wishlist-sidebar .outline-action { margin-top: 20px; }
+.saved-search-note { padding: 24px; }
+.saved-search-note p { color: var(--muted); font-size: 12px; margin: 12px 0; }
+.impact-workspace { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(235px, 1fr); gap: 19px; }
+.impact-main { display: flex; flex-direction: column; gap: 16px; }
+.impact-example { border: 1px solid #eadca1; border-radius: 11px; background: var(--warn); padding: 24px; color: var(--ink); }
+.impact-example small { display: flex; align-items: center; gap: 7px; color: var(--ink); font-size: 10px; font-weight: 800; }
+.impact-example h2 { font-size: 28px; margin: 11px 0 7px; }
+.impact-example b, .impact-example p { font-size: 11px; }
+.impact-example p { margin-top: 9px; color: var(--muted); }
+.impact-history-heading { margin-top: 18px; }
+.impact-record { display: flex; align-items: center; gap: 14px; padding: 18px; }
+.impact-record img { width: 95px; height: 81px; border-radius: 6px; object-fit: cover; }
+.impact-record h3 { margin-bottom: 8px; }
+.impact-record strong { color: var(--red); }
+.impact-record p, .impact-record small { color: var(--muted); font-size: 11px; }
+.impact-side { display: flex; flex-direction: column; gap: 13px; }
+.notifications-workspace { display: grid; grid-template-columns: minmax(0, 2.7fr) minmax(235px, 1fr); align-items: start; gap: 19px; }
+.notification-feed { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.notification-entry { display: flex; align-items: center; gap: 13px; padding: 16px; }
+.notification-entry.read { opacity: .7; }
+.notification-icon { width: 35px; height: 35px; display: grid; place-items: center; border-radius: 7px; background: var(--soft); color: var(--blue); }
+.notification-entry > span:nth-child(2) { flex: 1; display: flex; flex-direction: column; gap: 5px; }
+.notification-entry b { font-size: 12px; }
+.notification-entry small { font-size: 11px; }
+.notification-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); }
+.notification-sidebar { display: flex; flex-direction: column; gap: 13px; }
+.notification-setting { display: flex; align-items: center; gap: 9px; padding: 14px 0; border-bottom: 1px solid var(--border); font-size: 11px; }
+.notification-setting b { margin-left: auto; color: var(--blue); }
+.notification-sidebar .primary-button { margin-top: 17px; }
+@media (max-width: 850px) {
+    .wishlist-workspace, .impact-workspace, .notifications-workspace { grid-template-columns: 1fr; }
+    .wishlist-sidebar { display: grid; grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 600px) { .wishlist-sidebar { grid-template-columns: 1fr; } }
+

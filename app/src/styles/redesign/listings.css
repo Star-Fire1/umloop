@@ -1,0 +1,16 @@
+/* Item cards retain links and wishlist actions. */
+.items-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.item-card { border-radius: 10px; box-shadow: none; }
+.item-image-link { aspect-ratio: 1.5; }
+.item-card > .favorite { top: auto; right: 9px; bottom: 89px; width: 29px; height: 29px; border-radius: 50%; }
+.item-card > .favorite svg { width: 16px; height: 16px; }
+.item-content { padding: 12px 14px 14px; }
+.item-price { color: var(--red) !important; font-size: 20px; }
+.item-content h3 { font-size: 13px; margin: 6px 0 5px; }
+.item-content p { font-size: 11px; }
+.image-tag { border-radius: 5px; }
+.avatar { width: 36px; height: 36px; background: var(--soft); color: var(--blue); font-size: 12px; }
+.avatar.large { width: 59px; height: 59px; }
+.verified { color: var(--blue); font-size: 10px; }
+html[data-theme="dark"] .item-card .image-tag { color: #19233b; }
+

@@ -1,0 +1,21 @@
+/* Keep the marketplace usable on narrow phones. */
+@media (max-width: 767px) {
+    .new-layout .site-header { display: none; }
+    .new-layout .mobile-header { display: block !important; }
+    .new-layout .bottom-nav { display: flex !important; }
+    .new-layout .page-body,
+    .new-layout .page-body.with-fixed-action {
+        width: 100%;
+        min-width: 0;
+        padding: 21px 16px 108px;
+    }
+    .new-layout .site-footer { display: none; }
+    .new-layout .fixed-action {
+        position: sticky;
+        bottom: 78px;
+        z-index: 40;
+        padding: 8px 16px;
+        background: var(--bg);
+    }
+    .new-layout .top-header { min-width: 0; }
+}

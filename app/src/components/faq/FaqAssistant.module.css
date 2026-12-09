@@ -1,0 +1,22 @@
+/* Help stays above the mobile navigation. */
+.wrapper { position: fixed; z-index: 82; bottom: 22px; right: 23px; max-width: calc(100vw - 24px); font-size: 13px; }
+.trigger { display: flex; align-items: center; justify-content: center; gap: 8px; margin-left: auto; border: none; border-radius: 30px; padding: 12px 17px; background: var(--red); color: #fff; font-size: 12px; font-weight: 750; box-shadow: 0 5px 20px #11182730; cursor: pointer; }
+.panel { display: flex; flex-direction: column; width: min(365px, calc(100vw - 24px)); max-height: min(560px, calc(100dvh - 110px)); margin: 0 0 10px auto; background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 13px; box-shadow: 0 16px 40px #11182740; overflow: hidden; }
+.panelHeader { display: flex; align-items: start; justify-content: space-between; padding: 17px; border-bottom: 1px solid var(--border); }
+.panelHeader strong, .panelHeader small { display: block; }
+.panelHeader small { color: var(--muted); margin-top: 4px; }
+.panelHeader button { background: transparent; border: none; color: var(--ink); cursor: pointer; }
+.body { padding: 13px 17px; overflow: auto; min-height: 0; }
+.note { margin: 0 0 13px; color: var(--muted); line-height: 1.5; }
+.questions { display: flex; flex-wrap: wrap; gap: 7px; }
+.questions button { padding: 8px 10px; border-radius: 8px; background: var(--soft); border: 1px solid var(--border); color: var(--ink); cursor: pointer; font-size: 11px; text-align: left; }
+.questions button:disabled, .form button:disabled { opacity: .5; cursor: not-allowed; }
+.answer { padding: 13px; margin-top: 13px; background: var(--warn); border-radius: 8px; overflow-wrap: anywhere; }
+.answer b { font-size: 12px; }
+.answer p { margin: 8px 0 0; color: var(--ink); line-height: 1.7; white-space: pre-wrap; }
+.error { color: var(--red); }
+.form { display: flex; gap: 8px; padding: 11px 14px 4px; border-top: 1px solid var(--border); }
+.form input { flex: 1; min-width: 0; padding: 9px 11px; background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 7px; }
+.form button { border: none; border-radius: 7px; background: var(--red); color: white; width: 39px; display: grid; place-items: center; cursor: pointer; }
+.limit { display: block; padding: 0 14px 11px; color: var(--muted); text-align: right; }
+@media (max-width: 767px) { .wrapper { right: 12px; bottom: 83px; } .panel { max-height: min(500px, calc(100dvh - 155px)); } .trigger { padding: 10px 13px; } }

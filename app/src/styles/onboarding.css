@@ -1,0 +1,109 @@
+/* Onboarding */
+.onboarding-page {
+    padding: 1px 20px 60px;
+    min-height: 100dvh;
+}
+
+
+.onboarding-page .top-header {
+    margin: 11px -4px 0;
+}
+
+.onboard-content {
+    padding-top: 24px;
+}
+
+.verified-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--blue);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 7px 12px;
+    border-radius: 99px;
+    font-size: 12px;
+    font-weight: 650;
+    margin-bottom: 12px;
+}
+
+.onboard-content>h1 {
+    font-size: 23px;
+}
+
+.onboard-content>.muted {
+    margin: 9px 0 18px;
+}
+
+.add-photo {
+    display: flex;
+    align-items: center;
+    gap: 17px;
+    margin: 19px 0 24px;
+}
+
+.onboard-avatar {
+    width: 75px;
+    height: 75px;
+    display: grid;
+    place-items: center;
+    background: #e7eaf4;
+    border-radius: 100%;
+    color: var(--blue);
+    font-size: 25px;
+    font-weight: 700;
+    position: relative;
+}
+
+.avatar-plus {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    background: var(--blue);
+    color: white;
+    width: 27px;
+    height: 27px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+}
+
+.add-photo>div {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.add-photo strong {
+    font-size: 14px;
+}
+
+.add-photo small {
+    font-size: 11px;
+}
+
+.trust-note {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    margin: 24px 6px 27px;
+    color: var(--blue);
+}
+
+.trust-note>span {
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.trust-note b {
+    color: var(--ink);
+    font-size: 12px;
+    display: inline-block;
+    margin-bottom: 3px;
+}
+
+.onboard-submit {
+    margin: 45px 0 0;
+}
+

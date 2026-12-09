@@ -1,0 +1,124 @@
+/* Wanted */
+.wanted-tabs {
+    margin: 17px 0 16px;
+}
+
+.wanted-summary,.filter-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 14px;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.wanted-list {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.wanted-card {
+    padding: 15px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    border-radius: 24px;
+}
+
+.wanted-person {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+
+.wanted-person .avatar {
+    width: 34px;
+    height: 34px;
+}
+
+.wanted-person>div {
+    min-width: 0;
+    flex: 1;
+}
+
+.wanted-person strong {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    gap: 3px;
+    font-size: 12px;
+}
+
+.wanted-person strong svg {
+    color: var(--blue);
+    flex-shrink: 0;
+}
+
+.wanted-person small {
+    display: block;
+    margin-top: 3px;
+}
+
+.wanted-person time {
+    font-size: 10px;
+    color: var(--muted);
+}
+
+.wanted-card h3 {
+    font-size: 17px;
+    margin-top: 14px;
+    margin-bottom: 5px;
+}
+
+.wanted-card>p {
+    color: var(--muted);
+    font-size: 12px;
+    min-height: 37px;
+}
+
+.wanted-badges {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 11px;
+}
+
+.wanted-badges b {
+    color: var(--blue);
+    font-size: 12px;
+}
+
+.wanted-card-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 16px;
+    gap: 8px;
+}
+
+.wanted-card-footer span {
+    font-size: 10px;
+    color: var(--muted);
+}
+
+.wanted-card-footer a {
+    font-size: 11px;
+    font-weight: 750;
+    color: var(--blue);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.wanted-card .chip {
+    min-height: 29px;
+}
+
+.offer-new {
+    margin: 12px 0 19px;
+}
+

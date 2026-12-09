@@ -1,0 +1,25 @@
+/* Product detail: gallery, purchase, seller. */
+.detail-heading { margin-bottom: 26px; }
+.detail-heading .inline-actions .favorite { position: static; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; width: 38px; height: 36px; }
+.detail-redesign .details-layout { grid-template-columns: minmax(0, 1.45fr) minmax(300px, .95fr); gap: 27px; }
+.detail-redesign .detail-photo { aspect-ratio: 1.45; border-radius: 11px; max-height: 445px; }
+.detail-redesign .thumbnail-row { margin: 12px 0 20px; }
+.detail-redesign .thumbnail-row button { width: 73px; height: 62px; border-radius: 6px; }
+.detail-redesign .thumbnail-row button.selected { border-color: var(--red); }
+.detail-redesign .thumbnail-row span { font-size: 10px; }
+.detail-description-card { padding: 20px; margin-bottom: 14px; }
+.detail-description-card h3 { margin-bottom: 8px; }
+.detail-description-card p { color: var(--muted); font-size: 12px; }
+.detail-specs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-top: 18px; }
+.detail-specs span { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+.detail-specs small { font-size: 11px; }
+.detail-side { display: flex; flex-direction: column; gap: 14px; }
+.purchase-panel, .detail-seller-card { padding: 21px; }
+.purchase-title { margin: 13px 0 4px; }
+.detail-redesign .detail-price { color: var(--red); font-size: 30px; margin: 7px 0; }
+.purchase-panel h4 { margin-bottom: 7px; }
+.purchase-panel > p { margin: 8px 0; font-size: 12px; }
+.purchase-panel > .primary-button, .purchase-panel > .secondary-button { display: flex; width: 100%; margin-top: 10px; }
+.purchase-panel > small { display: block; font-size: 10px; margin-top: 13px; }
+.detail-seller-card .outline-action { margin: 13px 0; }
+

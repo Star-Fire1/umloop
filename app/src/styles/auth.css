@@ -1,0 +1,340 @@
+/* Welcome / registration */
+.auth-screen {
+    position: relative;
+    min-height: 100dvh;
+    overflow: hidden;
+    color: #fff;
+}
+
+.auth-background {
+    position: absolute;
+    inset: 0;
+    background-image: url('/images/campus.jpg');
+    background-position: center 35%;
+    background-size: cover;
+    filter: blur(1px);
+}
+
+.auth-gradient {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg,#101d43ad 0%,#0f1a3c78 43%,#0c1535b8 100%);
+}
+
+
+.auth-inner {
+    position: relative;
+    z-index: 2;
+    min-height: 100dvh;
+    padding: 16px 20px 48px;
+    display: flex;
+    flex-direction: column;
+}
+
+.auth-brand-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 16px 4px 0;
+}
+
+.brand-card {
+    width: 93px;
+    height: 81px;
+    background: white;
+    color: var(--ink);
+    border-radius: 21px;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 2px 12px #09133422;
+}
+
+.campus-badge,.auth-campus-row>span {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    border-radius: 99px;
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 8px 12px;
+    margin-top: 24px;
+}
+
+.campus-badge svg,.auth-campus-row svg {
+    color: var(--blue);
+}
+
+.auth-card {
+    background: #fff;
+    color: var(--ink);
+    padding: 22px;
+    border-radius: 24px;
+    box-shadow: 0 3px 15px #09133311;
+}
+
+.welcome-card {
+    margin-top: auto;
+}
+
+.auth-card h1 {
+    font-size: 27px;
+    line-height: 1.2;
+    letter-spacing: -.6px;
+}
+
+.welcome-card .lead {
+    font-size: 16px;
+    color: var(--muted);
+    margin: 10px 0 18px;
+}
+
+.auth-email-notice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 16px 13px;
+    border: 1px solid var(--border);
+    border-radius: 19px;
+    margin-bottom: 13px;
+    font-size: 12px;
+}
+
+.auth-email-notice>svg {
+    color: var(--blue);
+    flex-shrink: 0;
+}
+
+.auth-email-notice span {
+    flex: 1;
+}
+
+.auth-email-notice small {
+    display: block;
+    margin-top: 4px;
+    font-size: 10px;
+}
+
+.auth-card>.primary-button {
+    margin-top: 18px;
+    min-height: 54px;
+}
+
+.welcome-card>.primary-button {
+    margin: 0 0 13px;
+    font-size: 11px;
+}
+
+.welcome-card>.secondary-button {
+    min-height: 47px;
+    font-size: 12px;
+}
+
+.auth-foot {
+    text-align: center;
+    color: white;
+    margin: 20px 0 -9px;
+    font-size: 10px;
+}
+
+.auth-foot div {
+    margin-top: 5px;
+    font-size: 11px;
+}
+
+.auth-foot button {
+    background: none;
+    border: 0;
+    color: white;
+    font-weight: 700;
+    padding: 0 3px;
+}
+
+.auth-foot a {
+    color: white;
+}
+
+.auth-header {
+    margin: 0 -4px;
+}
+
+.auth-header .top-header {
+    margin: 0;
+    background: white;
+}
+
+.auth-campus-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 38px;
+    margin-bottom: 32px;
+}
+
+.auth-campus-row .brand-card {
+    width: 88px;
+    height: 78px;
+}
+
+.auth-campus-row>span {
+    margin: 0;
+    background: none;
+    color: white;
+}
+
+.auth-campus-row>span svg {
+    color: var(--blue);
+}
+
+.login-card {
+    margin-top: 0;
+}
+
+.eyebrow {
+    font-size: 10px;
+    display: block;
+    margin-bottom: 12px;
+}
+
+.login-card h1 {
+    font-size: 30px;
+}
+
+.login-card>p {
+    color: var(--muted);
+    margin: 10px 0 20px;
+    font-size: 14px;
+}
+
+.login-card .field {
+    margin-bottom: 5px;
+}
+
+.login-card>small {
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.auth-card .auth-caption {
+    font-size: 12px;
+    text-align: center;
+    line-height: 1.45;
+    margin: 17px 0 0;
+    color: var(--muted);
+}
+
+.auth-benefit {
+    margin: 26px 5px 0;
+    display: flex;
+    gap: 12px;
+    color: white;
+    font-size: 12px;
+    line-height: 1.55;
+}
+
+.auth-benefit>svg {
+    flex-shrink: 0;
+    color: #89a7ff;
+}
+
+.auth-benefit b {
+    font-weight: 700;
+}
+
+.auth-legal {
+    color: #fff;
+    text-align: center;
+    margin-top: auto;
+    padding-top: 25px;
+    font-size: 11px;
+}
+
+.auth-legal a {
+    color: #fff;
+}
+
+.verify-brand {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 17px;
+    margin: 45px 0 48px;
+}
+
+.verify-brand .brand-card {
+    width: 88px;
+    height: 80px;
+}
+
+.verify-brand>div:last-child {
+    display: flex;
+    gap: 9px;
+    align-items: center;
+    font-size: 12px;
+    font-weight: 700;
+    color: #e9efff;
+}
+
+.verify-brand svg {
+    color: var(--blue);
+}
+
+.verify-card h1 {
+    font-size: 29px;
+}
+
+.verify-card>p {
+    font-size: 13px;
+    color: var(--muted);
+    margin-top: 10px;
+    margin-bottom: 10px;
+}
+
+.verify-card>strong {
+    font-size: 15px;
+    overflow-wrap: anywhere;
+}
+
+.digit-boxes {
+    display: grid;
+    grid-template-columns: repeat(6,1fr);
+    gap: 7px;
+    margin: 20px 0 16px;
+}
+
+.digit-boxes span {
+    height: 58px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    display: grid;
+    place-items: center;
+    font-size: 25px;
+    font-weight: 700;
+}
+
+.sr-input {
+    position: absolute;
+    opacity: 0;
+    height: 1px;
+    width: 1px;
+}
+
+.verify-card>small {
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.auth-text-link {
+    display: block;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 700;
+    margin: 18px auto 1px;
+}
+
+.auth-screen:has(.verify-brand) .auth-benefit {
+    margin-top: 28px;
+}
+

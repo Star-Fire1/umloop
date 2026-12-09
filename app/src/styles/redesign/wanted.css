@@ -1,0 +1,21 @@
+/* Wanted board and its posting form. */
+.wanted-category-row { margin: -8px 0 16px; }
+.wanted-workspace { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(295px, .85fr); gap: 22px; align-items: start; }
+.wanted-redesign .wanted-list { display: flex; flex-direction: column; gap: 13px; }
+.wanted-board-card { padding: 20px; }
+.wanted-board-card > .chip-row { margin: 14px 0; }
+.wanted-board-card h2 { margin: 10px 0; font-size: 19px; }
+.wanted-board-card > p { color: var(--muted); font-size: 12px; }
+.wanted-board-footer { display: flex; justify-content: space-between; align-items: center; gap: 15px; margin-top: 20px; }
+.wanted-form { padding: 22px; }
+.wanted-form h2 { margin-bottom: 5px; }
+.wanted-form > p { color: var(--muted); font-size: 12px; margin-bottom: 20px; }
+.wanted-form label { display: block; font-size: 11px; font-weight: 700; margin-bottom: 14px; }
+.wanted-form label > input, .wanted-form label > select, .wanted-form label > textarea { display: block; margin-top: 7px; }
+.wanted-form .two-fields { grid-template-columns: 1fr 1fr; }
+.wanted-form .chip-row { margin: 7px 0 20px; }
+.wanted-form .info-strip { margin: 14px 0; }
+.wanted-form .primary-button { width: 100%; margin: 10px 0; }
+.wanted-form > small { display: block; font-size: 10px; }
+.empty-board { padding: 28px; text-align: center; color: var(--muted); font-size: 12px; }
+
