@@ -35,7 +35,22 @@ export function RequestTrackingScreen({ id }: { id: string }) {
         action={<button className="header-round" aria-label="More options">
             <MoreHorizontal size={20} />
         </button>}
-        fixedAction={<PrimaryButton onClick={() => active ? completeRequest(request.id) : done || closed ? router.push('/activity') : router.push(chat?.id ? `/chat/${chat.id}` : (ensureThread(item.id) ? `/chat/${ensureThread(item.id)}` : '/inbox'))}>
+        fixedAction={<PrimaryButton onClick={async () => {
+            if (active) {
+                await completeRequest(request.id);
+                return;
+            }
+            if (done || closed) {
+                router.push('/activity');
+                return;
+            }
+            if (chat?.id) {
+                router.push(`/chat/${chat.id}`);
+                return;
+            }
+            const threadId = await ensureThread(item.id);
+            router.push(threadId ? `/chat/${threadId}` : '/inbox');
+        }}>
             {done || closed ? 'Back to my activity' : active ? 'Confirm handover' : 'Open chat'}
             <HeartHandshake size={19} />
         </PrimaryButton>}
