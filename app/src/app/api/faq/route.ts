@@ -6,8 +6,8 @@ import { adminDb } from "../../../backend/firebaseAdmin";
 
 export const runtime = "nodejs";
 
-export const MAX_QUERIES_PER_SESSION = 5;
-export const MAX_TOKENS_PER_RESPONSE = 300;
+const MAX_QUERIES_PER_SESSION = 5;
+const MAX_TOKENS_PER_RESPONSE = 300;
 
 // Approved Kloth Circularity official links provided by team lead
 const KLOTH_HOMEPAGE_URL = "https://www.klothcircularity.com";
