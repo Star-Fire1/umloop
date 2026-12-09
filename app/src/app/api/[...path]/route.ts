@@ -4,7 +4,7 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, FieldPath } from "firebase-admin/firestore";
-import { adminAuth, adminDb, adminStorage } from "../../../backend/firebaseAdmin";
+import { adminAuth, adminDb } from "../../../backend/firebaseAdmin";
 
 export const runtime = "nodejs";
 
@@ -617,19 +617,12 @@ async function handleRequest(
         return errorResponse(req, "Image size must be between 1 byte and 2 MB.", 400);
       }
 
-      // Upload with server credentials so Storage rules cannot reject the REST request.
-      const extension = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
-      const fileName = `listings/${crypto.randomUUID()}.${extension}`;
-      const bucketName = process.env.FIREBASE_STORAGE_BUCKET || process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET;
-      if (!bucketName) return errorResponse(req, "Firebase Storage bucket is not configured.", 503);
-      const bucket = adminStorage.bucket(bucketName);
-      const downloadToken = crypto.randomUUID();
-      await bucket.file(fileName).save(Buffer.from(arrayBuffer), {
-        resumable: false,
-        contentType: file.type,
-        metadata: { metadata: { firebaseStorageDownloadTokens: downloadToken } },
-      });
-      const publicUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(fileName)}?alt=media&token=${downloadToken}`;
+      // Bypass Firebase Storage on Spark plan by returning a Data URL (keep < 700 KB for Firestore 1 MB doc limit)
+      if (arrayBuffer.byteLength > 700 * 1024) {
+        return errorResponse(req, "Please upload an image smaller than 700 KB.", 400);
+      }
+      const base64 = Buffer.from(arrayBuffer).toString("base64");
+      const publicUrl = `data:${file.type};base64,${base64}`;
 
       return withCors(req, NextResponse.json({ url: publicUrl }, { status: 200 }));
     }
@@ -1490,7 +1483,7 @@ async function handleRequest(
     if (method === "GET" && routePath === "/metrics/reuse") {
       const statsSnap = await adminDb.collection("statistics").doc("global").get();
       const data = statsSnap.exists ? statsSnap.data() || {} : {};
-            const counts: Record<"Exchange" | "Donation" | "Affordable Resale" | "Recyclable", number> = {
+      const counts: Record<"Exchange" | "Donation" | "Affordable Resale" | "Recyclable", number> = {
         Exchange: Number(data.Exchange ?? 0),
         Donation: Number(data.Donation ?? 0),
         "Affordable Resale": Number(data["Affordable Resale"] ?? 0),
@@ -1513,7 +1506,6 @@ async function handleRequest(
       return withCors(req, NextResponse.json(txList, { status: 200 }));
     }
 
-    
     if (method === "POST" && routePath === "/transactions/boost") {
       if (!session) return errorResponse(req, "Authentication required.", 401);
       const body = await req.json().catch(() => ({}));
