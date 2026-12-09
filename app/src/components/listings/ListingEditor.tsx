@@ -141,7 +141,7 @@ export function ListingEditor({ editId }: { editId?: string }) {
             owner_email: profile.email,
             status: existing?.status ?? "Available",
             reuse_category: type === "donate" ? "Donation" : "Affordable Resale",
-            is_test: true
+            is_test: !useApi
         };
         setSubmitting(true);
         const saved = existing ? await updateListing(id, listing) : await addListing(listing);
