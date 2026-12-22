@@ -105,6 +105,8 @@ export interface BoostTransaction {
   createdAt: string;
 }
 
+type JsonObject = Record<string, unknown>;
+
 const ALLOWED_CATEGORIES = ["Books", "Tech", "Fashion", "Dorm", "Textile"] as const;
 const ALLOWED_REUSE_CATEGORIES = [
   "Exchange",
@@ -112,11 +114,60 @@ const ALLOWED_REUSE_CATEGORIES = [
   "Affordable Resale",
   "Recyclable",
 ] as const;
+const ALLOWED_LISTING_TYPES = ["sell", "donate", "exchange"] as const;
 const ALLOWED_IMAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const OTP_TTL_MS = 10 * 60 * 1000;
 const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
+
+function isAllowedCategory(val: unknown): val is StoredListing["category"] {
+  return typeof val === "string" && (ALLOWED_CATEGORIES as readonly string[]).includes(val);
+}
+
+function isAllowedReuseCategory(val: unknown): val is StoredListing["reuse_category"] {
+  return (
+    typeof val === "string" &&
+    (ALLOWED_REUSE_CATEGORIES as readonly string[]).includes(val)
+  );
+}
+
+function isAllowedListingType(val: unknown): val is StoredListing["type"] {
+  return typeof val === "string" && (ALLOWED_LISTING_TYPES as readonly string[]).includes(val);
+}
+
+function isValidFirestoreDocId(id: string): boolean {
+  if (!id || id !== id.trim()) return false;
+  if (id === "." || id === "..") return false;
+  if (id.includes("/") || id.includes("\\")) return false;
+  if (/^__.*__$/.test(id)) return false;
+  if (Buffer.byteLength(id, "utf8") > 1200) return false;
+  return true;
+}
+
+function decodePathId(raw: string): string | null {
+  try {
+    const decoded = decodeURIComponent(raw).trim();
+    return isValidFirestoreDocId(decoded) ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readJsonObject(req: NextRequest): Promise<JsonObject | null> {
+  const rawText = await req.text().catch(() => null);
+  if (rawText === null) return null;
+  if (rawText.trim() === "") return {};
+  try {
+    const parsed: unknown = JSON.parse(rawText);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    return parsed as JsonObject;
+  } catch {
+    return null;
+  }
+}
 
 function getSessionSecret(): string {
   const secret = process.env.SESSION_SECRET;
@@ -130,26 +181,78 @@ function isValidUmEmail(email: string): boolean {
   return /^[^@\s]+@siswa\.um\.edu\.my$/i.test(email.trim());
 }
 
-function getAllowedOrigin(req: NextRequest): string | null {
-  const origin = req.headers.get("origin");
-  if (!origin) return null;
-
+function getAllowlist(): Set<string> {
   const envOrigins = (process.env.ALLOWED_ORIGINS || "")
     .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+    .map((s) => s.trim().replace(/\/+$/, ""))
+    .filter((s) => Boolean(s) && !s.includes("*"));
 
-  const allowlist = new Set([
+  return new Set([
     "https://umloop.vercel.app",
     "http://localhost:3000",
     "http://localhost:3001",
     ...envOrigins,
   ]);
+}
 
-  if (allowlist.has(origin) || /^https:\/\/umloop-[a-z0-9-]+\.vercel\.app$/.test(origin)) {
-    return origin;
+function getSameOrigins(req: NextRequest): Set<string> {
+  const same = new Set<string>();
+  const protoRaw =
+    req.headers.get("x-forwarded-proto") || req.nextUrl.protocol.replace(":", "");
+  const proto = protoRaw.split(",")[0]?.trim() || "https";
+  const hostRaw = req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
+  const host = hostRaw.split(",")[0]?.trim();
+  if (host) {
+    same.add(`${proto}://${host}`);
   }
-  return null;
+  if (req.nextUrl.origin && req.nextUrl.origin !== "null") {
+    same.add(req.nextUrl.origin);
+  }
+  return same;
+}
+
+// BUG-19: Strict exact-match CORS allowlist (no umloop-*.vercel.app wildcard)
+function getAllowedOrigin(req: NextRequest): string | null {
+  const origin = req.headers.get("origin");
+  if (!origin) return null;
+  const normalized = origin.trim().replace(/\/+$/, "");
+  return getAllowlist().has(normalized) ? normalized : null;
+}
+
+// BUG-18: Reject cross-site state-changing browser requests without a Bearer token
+function isTrustedRequestOrigin(req: NextRequest): boolean {
+  const method = req.method.toUpperCase();
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return true;
+
+  // Bearer tokens are not auto-attached by browsers
+  const authHeader = req.headers.get("authorization");
+  if (authHeader && authHeader.startsWith("Bearer ")) return true;
+
+  const secFetchSite = req.headers.get("sec-fetch-site")?.toLowerCase();
+  if (secFetchSite === "cross-site") return false;
+
+  const allowlist = getAllowlist();
+  const sameOrigins = getSameOrigins(req);
+
+  const origin = req.headers.get("origin");
+  if (origin !== null) {
+    const normalized = origin.trim().replace(/\/+$/, "");
+    if (!normalized || normalized === "null") return false;
+    return allowlist.has(normalized) || sameOrigins.has(normalized);
+  }
+
+  const referer = req.headers.get("referer");
+  if (referer) {
+    try {
+      const refOrigin = new URL(referer).origin;
+      return allowlist.has(refOrigin) || sameOrigins.has(refOrigin);
+    } catch {
+      return false;
+    }
+  }
+
+  // No Origin, Referer, or cross-site Sec-Fetch-Site (e.g. non-browser CLI/server tests)
+  return true;
 }
 
 function withCors(req: NextRequest, res: NextResponse): NextResponse {
@@ -215,14 +318,18 @@ function verifySessionToken(
   }
 }
 
+function isHttpsRequest(req: NextRequest): boolean {
+  return (
+    req.nextUrl.protocol === "https:" || req.headers.get("x-forwarded-proto") === "https"
+  );
+}
+
 function setSessionCookie(req: NextRequest, res: NextResponse, token: string) {
-  const isHttps =
-    req.nextUrl.protocol === "https:" || req.headers.get("x-forwarded-proto") === "https";
   res.cookies.set("umloop_session", token, {
     httpOnly: true,
     path: "/",
-    sameSite: isHttps ? "none" : "lax",
-    secure: isHttps,
+    sameSite: "lax",
+    secure: isHttpsRequest(req),
     maxAge: 7 * 24 * 60 * 60,
   });
 }
@@ -402,16 +509,24 @@ async function handleRequest(
   context: { params: Promise<{ path: string[] }> }
 ) {
   const { path } = await context.params;
+  const segments = path || [];
   const method = req.method.toUpperCase();
-  const routePath = "/" + (path || []).join("/");
+  const routePath = "/" + segments.join("/");
+
+  // BUG-18: Enforce same-origin / allowlisted Origin on cookie-authenticated mutations
+  if (!isTrustedRequestOrigin(req)) {
+    return errorResponse(req, "Forbidden: Cross-site request blocked.", 403);
+  }
 
   try {
     // =========================================================================
     // 1. AUTHENTICATION & PROFILES
     // =========================================================================
     if (method === "POST" && routePath === "/auth/otp/request") {
-      const body = await req.json().catch(() => ({}));
-      const email = String(body.email || "").trim().toLowerCase();
+      const body = await readJsonObject(req);
+      if (!body) return errorResponse(req, "Request body must be a valid JSON object.", 400);
+
+      const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
       if (!isValidUmEmail(email)) {
         return errorResponse(req, "Only @siswa.um.edu.my student emails are eligible.", 403);
       }
@@ -448,12 +563,18 @@ async function handleRequest(
     }
 
     if (method === "POST" && routePath === "/auth/otp/verify") {
-      const body = await req.json().catch(() => ({}));
-      const email = String(body.email || "").trim().toLowerCase();
-      const code = String(body.code || "").trim();
+      const body = await readJsonObject(req);
+      if (!body) return errorResponse(req, "Request body must be a valid JSON object.", 400);
+
+      const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+      const code = typeof body.code === "string" ? body.code.trim() : "";
 
       if (!isValidUmEmail(email)) {
-        return errorResponse(req, "Verification failed: Must be a valid @siswa.um.edu.my email.", 403);
+        return errorResponse(
+          req,
+          "Verification failed: Must be a valid @siswa.um.edu.my email.",
+          403
+        );
       }
       if (!/^\d{6}$/.test(code)) {
         return errorResponse(req, "Please enter a valid 6-digit verification code.", 400);
@@ -470,7 +591,11 @@ async function handleRequest(
         return errorResponse(req, "This verification code has already been used.", 400);
       }
       if (Date.now() > Number(otpData.expiresAt || 0)) {
-        return errorResponse(req, "Verification code has expired. Please request a new one.", 400);
+        return errorResponse(
+          req,
+          "Verification code has expired. Please request a new one.",
+          400
+        );
       }
       const attempts = Number(otpData.attempts || 0);
       if (attempts >= OTP_MAX_ATTEMPTS) {
@@ -490,11 +615,19 @@ async function handleRequest(
       const nextSessionVersion = Number(existing.sessionVersion || 0) + 1;
 
       const profile: Profile = {
-        name: String(body.name || existing.name || email.split("@")[0]),
+        name:
+          (typeof body.name === "string" && body.name.trim()) ||
+          String(existing.name || email.split("@")[0]),
         email,
-        faculty: String(body.faculty || existing.faculty || "Faculty of Computer Science & IT"),
-        year: String(body.year || existing.year || "Year 2"),
-        pickup: String(body.pickup || existing.pickup || "Central Library"),
+        faculty:
+          (typeof body.faculty === "string" && body.faculty.trim()) ||
+          String(existing.faculty || "Faculty of Computer Science & IT"),
+        year:
+          (typeof body.year === "string" && body.year.trim()) ||
+          String(existing.year || "Year 2"),
+        pickup:
+          (typeof body.pickup === "string" && body.pickup.trim()) ||
+          String(existing.pickup || "Central Library"),
         verified: true,
         loggedIn: true,
       };
@@ -524,7 +657,13 @@ async function handleRequest(
       }
 
       const res = new NextResponse(null, { status: 204 });
-      res.cookies.delete("umloop_session");
+      res.cookies.set("umloop_session", "", {
+        httpOnly: true,
+        path: "/",
+        sameSite: "lax",
+        secure: isHttpsRequest(req),
+        maxAge: 0,
+      });
       return withCors(req, res);
     }
 
@@ -538,11 +677,17 @@ async function handleRequest(
         return withCors(req, NextResponse.json(session, { status: 200 }));
       }
       if (method === "PATCH") {
-        const body = await req.json().catch(() => ({}));
+        const body = await readJsonObject(req);
+        if (!body) return errorResponse(req, "Request body must be a valid JSON object.", 400);
+
         const updated: Profile = {
           ...session,
-          name: body.name !== undefined ? String(body.name).trim() || session.name : session.name,
-          faculty: body.faculty !== undefined ? String(body.faculty).trim() : session.faculty,
+          name:
+            body.name !== undefined
+              ? String(body.name).trim() || session.name
+              : session.name,
+          faculty:
+            body.faculty !== undefined ? String(body.faculty).trim() : session.faculty,
           year: body.year !== undefined ? String(body.year).trim() : session.year,
           pickup: body.pickup !== undefined ? String(body.pickup).trim() : session.pickup,
         };
@@ -570,9 +715,11 @@ async function handleRequest(
       return withCors(req, NextResponse.json(ids, { status: 200 }));
     }
 
-    if (path.length === 3 && path[0] === "me" && path[1] === "saved") {
+    if (segments.length === 3 && segments[0] === "me" && segments[1] === "saved") {
       if (!session) return errorResponse(req, "Authentication required.", 401);
-      const listingId = decodeURIComponent(path[2]);
+      const listingId = decodePathId(segments[2]);
+      if (!listingId) return errorResponse(req, "Listing not found.", 404);
+
       const savedRef = adminDb.collection("saved_items").doc(session.email);
 
       if (method === "POST") {
@@ -662,21 +809,27 @@ async function handleRequest(
         return errorResponse(req, "Forbidden: Verified @siswa.um.edu.my email required.", 403);
       }
 
-      const body = await req.json().catch(() => ({}));
-      const title = String(body.title || "").trim();
+      const body = await readJsonObject(req);
+      if (!body) return errorResponse(req, "Request body must be a valid JSON object.", 400);
+
+      const title = typeof body.title === "string" ? body.title.trim() : "";
       if (!title) return errorResponse(req, "Listing title is required.", 400);
 
-      const type = body.type === "donate" ? "donate" : body.type === "exchange" ? "exchange" : "sell";
+      const type: StoredListing["type"] = isAllowedListingType(body.type) ? body.type : "sell";
       const price = Number(body.price ?? 0);
-      if (Number.isNaN(price) || price < 0) {
-        return errorResponse(req, "Price must be a non-negative number.", 400);
+      if (!Number.isFinite(price) || price < 0) {
+        return errorResponse(req, "Price must be a non-negative finite number.", 400);
       }
       if ((type === "donate" || type === "exchange") && price !== 0) {
         return errorResponse(req, "Donations and exchanges must have a price of 0.", 400);
       }
 
-      const category = ALLOWED_CATEGORIES.includes(body.category) ? body.category : "Books";
-      const reuseCategory = ALLOWED_REUSE_CATEGORIES.includes(body.reuse_category)
+      const category: StoredListing["category"] = isAllowedCategory(body.category)
+        ? body.category
+        : "Books";
+      const reuseCategory: StoredListing["reuse_category"] = isAllowedReuseCategory(
+        body.reuse_category
+      )
         ? body.reuse_category
         : type === "donate"
         ? "Donation"
@@ -685,7 +838,7 @@ async function handleRequest(
         : "Affordable Resale";
 
       const imagesArr: string[] = Array.isArray(body.images)
-        ? body.images.filter((u: unknown) => typeof u === "string" && u.trim().length > 0)
+        ? body.images.filter((u): u is string => typeof u === "string" && u.trim().length > 0)
         : typeof body.image === "string" && body.image.trim()
         ? [body.image.trim()]
         : [];
@@ -709,13 +862,17 @@ async function handleRequest(
         boosted_until: null,
         owner_uid: session.uid || null,
         owner_email: session.email,
-        condition: String(body.condition || "Good"),
+        condition: typeof body.condition === "string" ? body.condition : "Good",
         image: imagesArr[0],
         images: imagesArr,
         seller: session.name || "Verified UM student",
-        location: String(body.location || session.pickup || "Central Library"),
-        description: String(body.description || ""),
-        tagline: String(body.tagline || "Ready for campus handover"),
+        location:
+          typeof body.location === "string"
+            ? body.location
+            : session.pickup || "Central Library",
+        description: typeof body.description === "string" ? body.description : "",
+        tagline:
+          typeof body.tagline === "string" ? body.tagline : "Ready for campus handover",
         created_at: new Date().toISOString(),
       };
 
@@ -726,9 +883,11 @@ async function handleRequest(
       );
     }
 
-    if (method === "PATCH" && path.length === 2 && path[0] === "listings") {
+    if (method === "PATCH" && segments.length === 2 && segments[0] === "listings") {
       if (!session) return errorResponse(req, "Authentication required.", 401);
-      const listingId = decodeURIComponent(path[1]);
+      const listingId = decodePathId(segments[1]);
+      if (!listingId) return errorResponse(req, "Listing not found.", 404);
+
       const listingRef = adminDb.collection("listings").doc(listingId);
       const snap = await listingRef.get();
       if (!snap.exists) return errorResponse(req, "Listing not found.", 404);
@@ -741,30 +900,39 @@ async function handleRequest(
         return errorResponse(req, `Cannot edit a listing with status '${existing.status}'.`, 409);
       }
 
-      const body = await req.json().catch(() => ({}));
+      const body = await readJsonObject(req);
+      if (!body) return errorResponse(req, "Request body must be a valid JSON object.", 400);
+
       const nextPrice = body.price !== undefined ? Number(body.price) : existing.price;
-      if (Number.isNaN(nextPrice) || nextPrice < 0) {
-        return errorResponse(req, "Price must be a non-negative number.", 400);
+      if (!Number.isFinite(nextPrice) || nextPrice < 0) {
+        return errorResponse(req, "Price must be a non-negative finite number.", 400);
       }
 
-      const nextImages =
-        Array.isArray(body.images) && body.images.length > 0 ? body.images : existing.images;
+      const filteredImages = Array.isArray(body.images)
+        ? body.images.filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+        : [];
+      const nextImages = filteredImages.length > 0 ? filteredImages : existing.images;
 
       const updated: StoredListing = {
         ...existing,
-        title: body.title !== undefined ? String(body.title).trim() || existing.title : existing.title,
-        type: body.type ?? existing.type,
+        title:
+          typeof body.title === "string" ? body.title.trim() || existing.title : existing.title,
+        type: isAllowedListingType(body.type) ? body.type : existing.type,
         price: nextPrice,
-        category: ALLOWED_CATEGORIES.includes(body.category) ? body.category : existing.category,
-        reuse_category: ALLOWED_REUSE_CATEGORIES.includes(body.reuse_category)
+        category: isAllowedCategory(body.category) ? body.category : existing.category,
+        reuse_category: isAllowedReuseCategory(body.reuse_category)
           ? body.reuse_category
           : existing.reuse_category,
-        condition: body.condition ?? existing.condition,
-        image: body.image ?? nextImages[0] ?? existing.image,
+        condition: typeof body.condition === "string" ? body.condition : existing.condition,
+        image:
+          typeof body.image === "string" && body.image.trim()
+            ? body.image
+            : nextImages[0] ?? existing.image,
         images: nextImages,
-        location: body.location ?? existing.location,
-        description: body.description ?? existing.description,
-        tagline: body.tagline ?? existing.tagline,
+        location: typeof body.location === "string" ? body.location : existing.location,
+        description:
+          typeof body.description === "string" ? body.description : existing.description,
+        tagline: typeof body.tagline === "string" ? body.tagline : existing.tagline,
         is_paused: typeof body.is_paused === "boolean" ? body.is_paused : existing.is_paused,
       };
 
@@ -777,12 +945,14 @@ async function handleRequest(
 
     if (
       method === "POST" &&
-      path.length === 3 &&
-      path[0] === "listings" &&
-      path[2] === "withdraw"
+      segments.length === 3 &&
+      segments[0] === "listings" &&
+      segments[2] === "withdraw"
     ) {
       if (!session) return errorResponse(req, "Authentication required.", 401);
-      const listingId = decodeURIComponent(path[1]);
+      const listingId = decodePathId(segments[1]);
+      if (!listingId) return errorResponse(req, "Listing not found.", 404);
+
       const listingRef = adminDb.collection("listings").doc(listingId);
 
       const updatedListing = await adminDb.runTransaction(async (tx) => {
@@ -827,12 +997,14 @@ async function handleRequest(
 
     if (
       method === "POST" &&
-      path.length === 3 &&
-      path[0] === "listings" &&
-      path[2] === "reset-reservation"
+      segments.length === 3 &&
+      segments[0] === "listings" &&
+      segments[2] === "reset-reservation"
     ) {
       if (!session) return errorResponse(req, "Authentication required.", 401);
-      const listingId = decodeURIComponent(path[1]);
+      const listingId = decodePathId(segments[1]);
+      if (!listingId) return errorResponse(req, "Listing not found.", 404);
+
       const listingRef = adminDb.collection("listings").doc(listingId);
 
       const updatedListing = await adminDb.runTransaction(async (tx) => {
@@ -869,7 +1041,11 @@ async function handleRequest(
           tx.update(rDoc.ref, { request_status: "Cancelled" });
           const requester = String(rDoc.data().requester_email || "").toLowerCase();
           if (requester) {
-            tx.set(adminDb.collection("request_locks").doc(`${listingId}_${requester}`), { active: false }, { merge: true });
+            tx.set(
+              adminDb.collection("request_locks").doc(`${listingId}_${requester}`),
+              { active: false },
+              { merge: true }
+            );
           }
         }
 
@@ -915,18 +1091,30 @@ async function handleRequest(
         return errorResponse(req, "Forbidden: Verified UM student account required.", 403);
       }
 
-      const body = await req.json().catch(() => ({}));
-      const listingId = String(body.listing_id || body.listingId || "").trim();
-      if (!listingId) return errorResponse(req, "listing_id is required.", 400);
+      const body = await readJsonObject(req);
+      if (!body) return errorResponse(req, "Request body must be a valid JSON object.", 400);
 
+      const rawListingId = body.listing_id ?? body.listingId;
+      const listingId = typeof rawListingId === "string" ? rawListingId.trim() : "";
+      if (!listingId) return errorResponse(req, "listing_id is required.", 400);
+      if (!isValidFirestoreDocId(listingId)) {
+        return errorResponse(req, "Listing not found.", 404);
+      }
+
+      let pickupAt: string | null = null;
       if (body.pickup_at !== undefined && body.pickup_at !== null) {
         const parsedDate = Date.parse(String(body.pickup_at));
         if (Number.isNaN(parsedDate)) {
           return errorResponse(req, "Invalid pickup_at ISO date format.", 400);
         }
+        pickupAt = String(body.pickup_at);
       }
 
       const lockId = `${listingId}_${session.email.toLowerCase()}`;
+      if (!isValidFirestoreDocId(lockId)) {
+        return errorResponse(req, "Listing not found.", 404);
+      }
+
       const lockRef = adminDb.collection("request_locks").doc(lockId);
       const listingRef = adminDb.collection("listings").doc(listingId);
       const newReqId = crypto.randomUUID();
@@ -960,12 +1148,18 @@ async function handleRequest(
           person: session.name || "Verified UM student",
           requester_uid: session.uid || null,
           requester_email: session.email,
-          message: String(body.message || "Hi, I would like to request this item."),
-          date: body.pickup_at
-            ? new Date(body.pickup_at).toLocaleString("en-MY")
-            : "Time to be discussed",
-          pickup_at: body.pickup_at ?? null,
-          location: String(body.pickup_location || body.location || listing.location),
+          message:
+            typeof body.message === "string"
+              ? body.message
+              : "Hi, I would like to request this item.",
+          date: pickupAt ? new Date(pickupAt).toLocaleString("en-MY") : "Time to be discussed",
+          pickup_at: pickupAt,
+          location:
+            typeof body.pickup_location === "string"
+              ? body.pickup_location
+              : typeof body.location === "string"
+              ? body.location
+              : listing.location,
           request_status: "Pending",
           is_test: Boolean(body.is_test ?? false),
           confirmed_by_requester: false,
@@ -980,10 +1174,12 @@ async function handleRequest(
       return withCors(req, NextResponse.json(createdRequest, { status: 201 }));
     }
 
-    if (method === "POST" && path.length === 3 && path[0] === "requests") {
+    if (method === "POST" && segments.length === 3 && segments[0] === "requests") {
       if (!session) return errorResponse(req, "Authentication required.", 401);
-      const reqId = decodeURIComponent(path[1]);
-      const action = path[2];
+      const reqId = decodePathId(segments[1]);
+      if (!reqId) return errorResponse(req, "Requested resource not found.", 404);
+
+      const action = segments[2];
       const reqRef = adminDb.collection("requests").doc(reqId);
 
       if (action === "accept") {
@@ -1112,7 +1308,6 @@ async function handleRequest(
           const reqData = { ...(rSnap.data() as PickupRequest), id: rSnap.id };
           const targetListingId = String(reqData.listingId || reqData.listing_id || "");
 
-          // Prevent duplicate completion & duplicate counter increments
           if (reqData.request_status === "Completed") {
             throw new Error("ALREADY_COMPLETED");
           }
@@ -1133,7 +1328,6 @@ async function handleRequest(
             throw new Error("CONFLICT_HANDOVER");
           }
 
-          // Validate authenticated buyer's UID (and email fallback)
           const isBuyerByUid = Boolean(
             session.uid && reqData.requester_uid && session.uid === reqData.requester_uid
           );
@@ -1159,7 +1353,6 @@ async function handleRequest(
           if (isOwner) reqData.confirmed_by_owner = true;
           if (isBuyer) reqData.confirmed_by_requester = true;
 
-          // Transition to Completed when buyer confirms receipt (or both parties confirm in two-party mode)
           const shouldComplete =
             action === "confirm-receipt"
               ? isBuyer
@@ -1189,7 +1382,6 @@ async function handleRequest(
               tx.set(lockRef, { active: false }, { merge: true });
             }
 
-            // Atomically increment statistics/global.reuseCount ONLY for genuine non-test Requests
             if (reqData.is_test === false) {
               const categoryKey = String(
                 listingData.reuse_category || listingData.category || "Exchange"
@@ -1229,9 +1421,16 @@ async function handleRequest(
     // =========================================================================
     if (method === "POST" && routePath === "/threads") {
       if (!session) return errorResponse(req, "Authentication required.", 401);
-      const body = await req.json().catch(() => ({}));
-      const listingId = String(body.listingId || body.listing_id || "").trim();
+      const body = await readJsonObject(req);
+      if (!body) return errorResponse(req, "Request body must be a valid JSON object.", 400);
+
+      const rawListingId = body.listingId ?? body.listing_id;
+      const listingId = typeof rawListingId === "string" ? rawListingId.trim() : "";
       if (!listingId) return errorResponse(req, "Listing ID is required.", 400);
+      if (!isValidFirestoreDocId(listingId)) {
+        return errorResponse(req, "Listing not found.", 404);
+      }
+
       const listingSnap = await adminDb.collection("listings").doc(listingId).get();
       if (!listingSnap.exists) return errorResponse(req, "Listing not found.", 404);
       const listing = listingSnap.data() as StoredListing;
@@ -1240,10 +1439,14 @@ async function handleRequest(
       if (owner === caller) return errorResponse(req, "You cannot chat with yourself.", 403);
 
       const pair = [owner, caller].sort().join(":");
-      const pairHash = crypto.createHash("sha256").update(`${listingId}:${pair}`).digest("hex").slice(0, 24);
+      const pairHash = crypto
+        .createHash("sha256")
+        .update(`${listingId}:${pair}`)
+        .digest("hex")
+        .slice(0, 24);
       const threadId = `thread-listing-${pairHash}`;
       const threadRef = adminDb.collection("threads").doc(threadId);
-      const newMessage = String(body.message || "").trim();
+      const newMessage = typeof body.message === "string" ? body.message.trim() : "";
 
       const thread = await adminDb.runTransaction(async (tx) => {
         const existing = await tx.get(threadRef);
@@ -1261,13 +1464,18 @@ async function handleRequest(
               messages: [],
             };
 
-        if (!item.participants.map(p => p.toLowerCase()).includes(caller)) throw new Error("FORBIDDEN");
+        if (!item.participants.map((p) => p.toLowerCase()).includes(caller)) {
+          throw new Error("FORBIDDEN");
+        }
         if (newMessage) {
           item.messages.push({
             id: crypto.randomUUID(),
             senderEmail: caller,
             text: newMessage,
-            time: new Date().toLocaleTimeString("en-MY", { hour: "2-digit", minute: "2-digit" }),
+            time: new Date().toLocaleTimeString("en-MY", {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
           });
           item.unreadBy[owner] = Number(item.unreadBy[owner] || 0) + 1;
         }
@@ -1291,14 +1499,19 @@ async function handleRequest(
 
     if (
       method === "POST" &&
-      path.length === 3 &&
-      path[0] === "threads" &&
-      path[2] === "messages"
+      segments.length === 3 &&
+      segments[0] === "threads" &&
+      segments[2] === "messages"
     ) {
       if (!session) return errorResponse(req, "Authentication required.", 401);
-      const threadId = decodeURIComponent(path[1]);
-      const body = await req.json().catch(() => ({}));
-      const text = String(body.text || body.message || "").trim();
+      const threadId = decodePathId(segments[1]);
+      if (!threadId) return errorResponse(req, "Requested resource not found.", 404);
+
+      const body = await readJsonObject(req);
+      if (!body) return errorResponse(req, "Request body must be a valid JSON object.", 400);
+
+      const rawText = body.text ?? body.message;
+      const text = typeof rawText === "string" ? rawText.trim() : "";
       if (!text) return errorResponse(req, "Message text cannot be empty.", 400);
 
       const threadRef = adminDb.collection("threads").doc(threadId);
@@ -1316,12 +1529,16 @@ async function handleRequest(
           id: crypto.randomUUID(),
           senderEmail: caller,
           text,
-          time: new Date().toLocaleTimeString("en-MY", { hour: "2-digit", minute: "2-digit" }),
+          time: new Date().toLocaleTimeString("en-MY", {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
         });
 
         for (const p of thread.participants) {
           if (p.toLowerCase() !== caller) {
-            thread.unreadBy[p.toLowerCase()] = Number(thread.unreadBy[p.toLowerCase()] || 0) + 1;
+            thread.unreadBy[p.toLowerCase()] =
+              Number(thread.unreadBy[p.toLowerCase()] || 0) + 1;
           }
         }
 
@@ -1338,12 +1555,14 @@ async function handleRequest(
 
     if (
       method === "POST" &&
-      path.length === 3 &&
-      path[0] === "threads" &&
-      path[2] === "read"
+      segments.length === 3 &&
+      segments[0] === "threads" &&
+      segments[2] === "read"
     ) {
       if (!session) return errorResponse(req, "Authentication required.", 401);
-      const threadId = decodeURIComponent(path[1]);
+      const threadId = decodePathId(segments[1]);
+      if (!threadId) return errorResponse(req, "Requested resource not found.", 404);
+
       const threadRef = adminDb.collection("threads").doc(threadId);
 
       await adminDb.runTransaction(async (tx) => {
@@ -1375,27 +1594,35 @@ async function handleRequest(
       if (!session || !isValidUmEmail(session.email)) {
         return errorResponse(req, "Verified UM student account required.", 401);
       }
-      const body = await req.json().catch(() => ({}));
-      const title = String(body.title || "").trim();
+      const body = await readJsonObject(req);
+      if (!body) return errorResponse(req, "Request body must be a valid JSON object.", 400);
+
+      const title = typeof body.title === "string" ? body.title.trim() : "";
       if (!title) return errorResponse(req, "Wanted post title is required.", 400);
 
       const budget = Number(body.budget ?? 0);
-      if (Number.isNaN(budget) || budget < 0) {
-        return errorResponse(req, "Budget must be a non-negative number.", 400);
+      if (!Number.isFinite(budget) || budget < 0) {
+        return errorResponse(req, "Budget must be a non-negative finite number.", 400);
       }
 
       const id = crypto.randomUUID();
       const post: StoredWanted = {
         id,
         title,
-        category: ALLOWED_CATEGORIES.includes(body.category) ? body.category : "Books",
+        category: isAllowedCategory(body.category) ? body.category : "Books",
         budget,
         donation: Boolean(body.donation ?? budget === 0),
-        faculty: String(body.faculty || session.faculty || "Faculty of Computer Science & IT"),
-        year: String(body.year || session.year || "Year 2"),
+        faculty:
+          typeof body.faculty === "string"
+            ? body.faculty
+            : session.faculty || "Faculty of Computer Science & IT",
+        year: typeof body.year === "string" ? body.year : session.year || "Year 2",
         posted: "Just now",
-        location: String(body.location || session.pickup || "Central Library"),
-        description: String(body.description || ""),
+        location:
+          typeof body.location === "string"
+            ? body.location
+            : session.pickup || "Central Library",
+        description: typeof body.description === "string" ? body.description : "",
         requester: session.name || "Verified UM student",
         owner_email: session.email,
       };
@@ -1406,14 +1633,16 @@ async function handleRequest(
 
     if (
       method === "POST" &&
-      path.length === 3 &&
-      path[0] === "wanted" &&
-      path[2] === "offers"
+      segments.length === 3 &&
+      segments[0] === "wanted" &&
+      segments[2] === "offers"
     ) {
       if (!session || !isValidUmEmail(session.email)) {
         return errorResponse(req, "Verified UM student account required.", 401);
       }
-      const wantedId = decodeURIComponent(path[1]);
+      const wantedId = decodePathId(segments[1]);
+      if (!wantedId) return errorResponse(req, "Wanted post not found.", 404);
+
       const wantedSnap = await adminDb.collection("wanted_posts").doc(wantedId).get();
       if (!wantedSnap.exists) {
         return errorResponse(req, "Wanted post not found.", 404);
@@ -1427,8 +1656,13 @@ async function handleRequest(
         return errorResponse(req, "You cannot submit an offer on your own wanted post.", 403);
       }
 
-      const body = await req.json().catch(() => ({}));
-      const offerText = String(body.message || "Hi! I have this item available for you.").trim();
+      const body = await readJsonObject(req);
+      if (!body) return errorResponse(req, "Request body must be a valid JSON object.", 400);
+
+      const offerText =
+        typeof body.message === "string"
+          ? body.message.trim()
+          : "Hi! I have this item available for you.";
       if (!offerText) return errorResponse(req, "Offer message cannot be empty.", 400);
 
       const pairHash = crypto
@@ -1448,7 +1682,10 @@ async function handleRequest(
         } else {
           thread = {
             id: threadId,
-            listingId: String(body.listing_id || wantedId),
+            listingId:
+              typeof body.listing_id === "string" && body.listing_id.trim()
+                ? body.listing_id.trim()
+                : wantedId,
             participants: [posterEmail, offererEmail],
             participantNames: {
               [posterEmail]: wantedPost.requester,
@@ -1466,7 +1703,10 @@ async function handleRequest(
           id: crypto.randomUUID(),
           senderEmail: offererEmail,
           text: offerText,
-          time: new Date().toLocaleTimeString("en-MY", { hour: "2-digit", minute: "2-digit" }),
+          time: new Date().toLocaleTimeString("en-MY", {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
         });
         thread.unreadBy[posterEmail] = Number(thread.unreadBy[posterEmail] || 0) + 1;
 
@@ -1483,7 +1723,10 @@ async function handleRequest(
     if (method === "GET" && routePath === "/metrics/reuse") {
       const statsSnap = await adminDb.collection("statistics").doc("global").get();
       const data = statsSnap.exists ? statsSnap.data() || {} : {};
-      const counts: Record<"Exchange" | "Donation" | "Affordable Resale" | "Recyclable", number> = {
+      const counts: Record<
+        "Exchange" | "Donation" | "Affordable Resale" | "Recyclable",
+        number
+      > = {
         Exchange: Number(data.Exchange ?? 0),
         Donation: Number(data.Donation ?? 0),
         "Affordable Resale": Number(data["Affordable Resale"] ?? 0),
@@ -1508,11 +1751,21 @@ async function handleRequest(
 
     if (method === "POST" && routePath === "/transactions/boost") {
       if (!session) return errorResponse(req, "Authentication required.", 401);
-      const body = await req.json().catch(() => ({}));
-      const listingId = String(body.listingId || body.listing_id || "").trim();
+      const body = await readJsonObject(req);
+      if (!body) return errorResponse(req, "Request body must be a valid JSON object.", 400);
+
+      const rawListingId = body.listingId ?? body.listing_id;
+      const listingId = typeof rawListingId === "string" ? rawListingId.trim() : "";
       const amount = Number(body.amount ?? 5);
-      if (!listingId || Number.isNaN(amount) || amount <= 0) {
-        return errorResponse(req, "Valid listingId and positive payment amount are required.", 400);
+      if (!listingId || !Number.isFinite(amount) || amount <= 0) {
+        return errorResponse(
+          req,
+          "Valid listingId and positive finite payment amount are required.",
+          400
+        );
+      }
+      if (!isValidFirestoreDocId(listingId)) {
+        return errorResponse(req, "Listing not found.", 404);
       }
 
       const txId = crypto.randomUUID();
