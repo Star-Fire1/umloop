@@ -712,13 +712,62 @@ async function dispatchOtpEmail(
     };
   }
 
+  const cleanSmtpValue = (value: string): string =>
+    value
+      .replace(/[\u0000-\u001F\u007F\u200B-\u200D\u2060\uFEFF\s]+/g, "")
+      .replace(/^['"“”‘’]+|['"“”‘’]+$/g, "");
+
+  const cleanSmtpFrom = (value: string, fallbackUser: string): string => {
+    let trimmed = value
+      .replace(/[\u0000-\u001F\u007F\u200B-\u200D\u2060\uFEFF]+/g, "")
+      .trim();
+    while (
+      trimmed.length >= 2 &&
+      ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+        (trimmed.startsWith("'") && trimmed.endsWith("'")) ||
+        (trimmed.startsWith("“") && trimmed.endsWith("”")) ||
+        (trimmed.startsWith("‘") && trimmed.endsWith("’")))
+    ) {
+      trimmed = trimmed.slice(1, -1).trim();
+    }
+    if (!trimmed) return fallbackUser;
+    const angleMatch = trimmed.match(/^(.*)<([^>]+)>(.*)$/);
+    if (angleMatch) {
+      const displayName = angleMatch[1].trim();
+      const innerEmail = cleanSmtpValue(angleMatch[2]);
+      if (!innerEmail) return fallbackUser;
+      return displayName ? `${displayName} <${innerEmail}>` : innerEmail;
+    }
+    return cleanSmtpValue(trimmed) || fallbackUser;
+  };
+
+  const rawUser = process.env.SMTP_USER ?? "";
+  const rawPass = process.env.SMTP_PASS ?? "";
+  const smtpUser = cleanSmtpValue(smtp.user ?? "");
+  const smtpPass = cleanSmtpValue(smtp.pass ?? "");
+  const smtpFrom = cleanSmtpFrom(smtp.from ?? "", smtpUser);
+
+  if (!smtpUser || !smtpPass) {
+    console.error("[UMLoop OTP] SMTP_USER or SMTP_PASS is empty after sanitization.", {
+      userRawLen: rawUser.length,
+      userLen: smtpUser.length,
+      passRawLen: rawPass.length,
+      passLen: smtpPass.length,
+    });
+    return {
+      ok: false,
+      status: 503,
+      message: "Email verification service is temporarily unavailable.",
+    };
+  }
+
   const transporter = nodemailer.createTransport({
     host: "smtp.gmail.com",
     port: 465,
     secure: true,
     auth: {
-      user: smtp.user,
-      pass: smtp.pass,
+      user: smtpUser,
+      pass: smtpPass,
     },
     connectionTimeout: SMTP_TIMEOUT_MS,
     greetingTimeout: SMTP_TIMEOUT_MS,
@@ -727,7 +776,7 @@ async function dispatchOtpEmail(
 
   try {
     await transporter.sendMail({
-      from: smtp.from,
+      from: smtpFrom,
       to: email,
       subject: "Your UMLoop Verification Code",
       text: `Your UMLoop student verification code is ${code}. It expires in 10 minutes.`,
@@ -741,7 +790,7 @@ async function dispatchOtpEmail(
             code?: unknown;
             responseCode?: unknown;
             command?: unknown;
-            response?: unknown; // 新增这一行
+            response?: unknown;
           })
         : null;
     console.error("[UMLoop OTP] Gmail SMTP send failed:", {
@@ -750,7 +799,19 @@ async function dispatchOtpEmail(
       responseCode:
         typeof smtpErr?.responseCode === "number" ? smtpErr.responseCode : undefined,
       command: typeof smtpErr?.command === "string" ? smtpErr.command : undefined,
-      response: typeof smtpErr?.response === "string" ? smtpErr.response : undefined, // 新增这一行
+      response: typeof smtpErr?.response === "string" ? smtpErr.response : undefined,
+      envCheck: {
+        userJson: JSON.stringify(smtpUser),
+        fromJson: JSON.stringify(smtpFrom),
+        userRawLen: rawUser.length,
+        userLen: smtpUser.length,
+        userWasCleaned: rawUser !== smtpUser,
+        userIsAscii: /^[\x21-\x7E]+$/.test(smtpUser),
+        passRawLen: rawPass.length,
+        passLen: smtpPass.length,
+        passWasCleaned: rawPass !== smtpPass,
+        passAllLowerAz: /^[a-z]{16}$/.test(smtpPass),
+      },
     });
     return {
       ok: false,
