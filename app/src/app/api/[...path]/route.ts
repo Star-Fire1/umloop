@@ -741,6 +741,7 @@ async function dispatchOtpEmail(
             code?: unknown;
             responseCode?: unknown;
             command?: unknown;
+            response?: unknown; // 新增这一行
           })
         : null;
     console.error("[UMLoop OTP] Gmail SMTP send failed:", {
@@ -749,6 +750,7 @@ async function dispatchOtpEmail(
       responseCode:
         typeof smtpErr?.responseCode === "number" ? smtpErr.responseCode : undefined,
       command: typeof smtpErr?.command === "string" ? smtpErr.command : undefined,
+      response: typeof smtpErr?.response === "string" ? smtpErr.response : undefined, // 新增这一行
     });
     return {
       ok: false,
