@@ -76,20 +76,6 @@ export function completedReuseCounts(listings: Listing[]): Record<ReuseCategory,
         Recyclable: 0
     };
     for (const listing of listings) {
-        if (listing.status === "Completed" && listing.is_test === false) {
-            totals[listing.reuse_category] += 1;
-        }
-    }
-    return totals;
-}
-export function completedReuseCounts(listings: Listing[]): Record<ReuseCategory, number> {
-    const totals: Record<ReuseCategory, number> = {
-        Exchange: 0,
-        Donation: 0,
-        "Affordable Resale": 0,
-        Recyclable: 0
-    };
-    for (const listing of listings) {
         if (
             listing.status === "Completed" &&
             listing.is_test === false &&
