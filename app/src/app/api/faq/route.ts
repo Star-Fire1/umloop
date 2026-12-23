@@ -677,7 +677,8 @@ function retrieveIntent(queryText: string) {
     rejectedKeywords.some((kw) => matchesKeyword(qLower, kw)) ||
     hasDeviceReject ||
     (!isToyException && matchesKeyword(qLower, "plastic"));
-
+  const isExplicitlyRejectedItem =
+    isRecyclingQuery && (fabricLengthStatus === "under1m" || hasExplicitReject);
   const uncertainKeywords = [
     "curtain", "curtains", "blanket", "blankets",
     "bedsheet", "bedsheets", "bed sheet", "bed sheets", "comforter",
