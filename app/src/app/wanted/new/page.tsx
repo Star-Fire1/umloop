@@ -70,6 +70,7 @@ export default function Page() {
                     <option value="Tech">Tech · Study essentials</option>
                     <option value="Books">Books</option>
                     <option value="Dorm">Dorm essentials</option>
+                    <option value="Textile">Textile</option>
                     <option value="Fashion">Fashion</option>
                 </select>
             </Field>
