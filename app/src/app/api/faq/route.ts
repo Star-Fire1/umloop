@@ -308,7 +308,7 @@ function sanitizeListingField(raw: unknown, maxLen = 60): string {
 // Numeric fabric length detector for BUG-35 (e.g., "50 cm" -> under1m, "2 metre" -> over1m)
 function parseFabricLengthStatus(qLower: string): "under1m" | "over1m" | null {
   const fabricWords = [
-    "fabric", "cloth", "remnant", "remnants", "textile",
+    "fabric", "fabrics", "cloth", "cloths", "remnant", "remnants", "textile", "textiles",
     "kain", "perca",
     "布料", "碎布", "布"
   ];
@@ -319,7 +319,7 @@ function parseFabricLengthStatus(qLower: string): "under1m" | "over1m" | null {
     "under 1m", "under 1 m", "under 1 meter", "under 1 metre",
     "shorter than 1", "below 1m", "below 1 m",
     "kurang 1m", "kurang 1 meter", "kurang daripada 1",
-    "不到1米", "小于1米", "不足1米"
+    "不到1米", "小于1米", "不足1米", "少于1米", "1米以下", "1m以下", "不到 1 米", "小于 1 米", "不足 1 米", "少于 1 米"
   ];
   if (explicitUnderPhrases.some((p) => matchesKeyword(qLower, p))) {
     return "under1m";
@@ -559,16 +559,19 @@ function retrieveIntent(queryText: string) {
   ];
   const isNoCollectionQuery = collectionKeywords.some((kw) => matchesKeyword(qLower, kw));
 
-  // Priority 3: Listing/selling/donating clothes on UMLoop instead of Kloth (BUG-38)
+  // Priority 3: Listing/selling/donating/exchanging items on UMLoop instead of Kloth (BUG-38 fixed)
   const umloopTradeKeywords = [
     "sell", "donate", "exchange", "trade", "list", "post",
     "jual", "derma", "tukar",
-    "卖", "捐赠", "交换", "发布"
+    "卖", "捐赠", "捐", "交换", "发布", "转卖", "挂出"
   ];
+  const explicitRecycleContext = [
+    "kloth", "bin", "bins", "bin map", "recycle", "recycling", "kitar semula", "回收", "回收箱"
+  ].some((kw) => matchesKeyword(qLower, kw));
+
   const isUmloopListClothesQuery =
-    matchesKeyword(qLower, "umloop") &&
     umloopTradeKeywords.some((kw) => matchesKeyword(qLower, kw)) &&
-    !matchesKeyword(qLower, "kloth bin") &&
+    !explicitRecycleContext &&
     !matchesKeyword(qLower, "count");
 
   // Priority 4: Certificate inquiry (BUG-35)
@@ -595,7 +598,7 @@ function retrieveIntent(queryText: string) {
     "有什么商品", "有什么物品", "在售", "库存"
   ];
   const recyclingSignalKeywords = [
-    "kloth", "recycle", "recycling", "clothes", "clothing", "fabric", "cloth", "textile",
+    "kloth", "recycle", "recycling", "clothes", "clothing", "fabric", "fabrics", "cloth", "cloths", "textile",
     "bin", "bins", "bin map", "accepted", "garment", "garments", "footwear",
     "pillow", "pillows", "bolster", "bolsters", "mattress", "mattresses", "topper",
     "sneaker", "sneakers", "shoe", "shoes", "backpack", "bag", "bags",
@@ -637,6 +640,11 @@ function retrieveIntent(queryText: string) {
   ];
   const isToyException = toyExceptionKeywords.some((kw) => matchesKeyword(qLower, kw));
 
+  // Guard: "laptop bag" / "computer bag" should be treated as a bag, not an electronic laptop
+  const isLaptopBagException = [
+    "laptop bag", "laptop bags", "computer bag", "computer bags", "电脑包"
+  ].some((kw) => matchesKeyword(qLower, kw));
+
   const fabricLengthStatus = isRecyclingQuery ? parseFabricLengthStatus(qLower) : null;
 
   const rejectedKeywords = [
@@ -644,7 +652,7 @@ function retrieveIntent(queryText: string) {
     "furniture", "rack", "racks", "chair", "chairs", "plastic chair",
     "electrical", "appliance", "appliances", "rice cooker", "cooker",
     "phone", "phones", "phone case", "phone cases", "charger", "chargers", "phone charger",
-    "laptop", "laptops", "computer", "computers", "e-waste", "ewaste",
+    "e-waste", "ewaste",
     "capacitor", "capacitors", "electronic", "electronics",
     "soiled", "dirty", "wet", "damp",
     "glass", "metal", "hanger", "hangers", "paper", "newspaper", "newspapers",
@@ -654,10 +662,16 @@ function retrieveIntent(queryText: string) {
     "kerusi plastik", "periuk nasi", "telefon", "pengecas", "komputer", "surat khabar",
     "枕头", "床垫", "家具", "电器", "脏", "脏衣服", "湿", "湿衣服", "湿毛巾",
     "玻璃", "金属", "废纸", "报纸", "纸箱", "碎布",
-    "电饭煲", "电饭锅", "塑料椅", "手机", "充电器", "电脑", "笔记本电脑", "电子", "电容", "电容器", "衣架", "课本", "旧书", "书本"
+    "电饭煲", "电饭锅", "塑料椅", "手机", "充电器", "电子", "电容", "电容器", "衣架", "课本", "旧书", "书本"
   ];
+  const hasLaptopReject =
+    !isLaptopBagException &&
+    ["laptop", "laptops", "computer", "computers", "电脑", "笔记本电脑"].some((kw) =>
+      matchesKeyword(qLower, kw)
+    );
   const hasExplicitReject =
     rejectedKeywords.some((kw) => matchesKeyword(qLower, kw)) ||
+    hasLaptopReject ||
     (!isToyException && matchesKeyword(qLower, "plastic"));
   const isExplicitlyRejectedItem =
     isRecyclingQuery && (fabricLengthStatus === "under1m" || hasExplicitReject);
@@ -692,7 +706,7 @@ function retrieveIntent(queryText: string) {
     "remnant", "remnants",
     "kasut", "beg", "tuala", "mainan", "baju", "seluar", "pakaian",
     "衬衫", "裤子", "裙子", "外套", "毛衣", "内衣", "围巾", "袜子", "鞋子", "运动鞋", "鞋",
-    "书包", "双肩包", "手提包", "毛巾", "玩具", "毛绒玩具", "旧衣服", "衣服", "衣物", "手套", "帽子"
+    "书包", "双肩包", "手提包", "电脑包", "毛巾", "玩具", "毛绒玩具", "旧衣服", "衣服", "衣物", "手套", "帽子"
   ];
   const isExplicitlyAcceptedItem =
     isRecyclingQuery &&
@@ -1083,9 +1097,9 @@ You support English, Bahasa Melayu, and Chinese. Always reply in the SAME langua
       // 3. Selling / donating / listing clothes on UMLoop (BUG-38)
       if (intent.isUmloopListClothesQuery) {
         const listClothesReplies: Record<SupportedLang, string> = {
-          en: "Yes! You can list clean, wearable clothes directly on UMLoop under the Fashion or Textile category as Affordable Resale (Sell), Exchange, or Donation for other UM students. Use Kloth Cares bins only for items you choose to recycle instead of listing.",
-          ms: "Ya! Anda boleh menyenaraikan pakaian yang masih elok terus di UMLoop di bawah kategori Fashion atau Textile sebagai Affordable Resale (Jual), Exchange (Tukar), atau Donation (Derma) untuk pelajar UM lain.",
-          zh: "可以！你可以直接把干净且仍可穿着的旧衣发布到 UMLoop 的 Fashion 或 Textile 分类下，选择 Affordable Resale（低价转卖）、Exchange（交换）或 Donation（免费捐赠）给其他马大同学；仅需回收处理时再使用 Kloth Cares 回收箱。",
+          en: "Yes! You can list clean, wearable clothes or other eligible items directly on UMLoop under Books, Tech, Fashion, Dorm, or Textile as Affordable Resale (Sell), Exchange, or Donation for other UM students. Use Kloth Cares bins only for items you choose to recycle instead of listing.",
+          ms: "Ya! Anda boleh menyenaraikan pakaian yang masih elok atau barangan lain terus di UMLoop di bawah kategori Books, Tech, Fashion, Dorm, atau Textile sebagai Affordable Resale (Jual), Exchange (Tukar), atau Donation (Derma) untuk pelajar UM lain.",
+          zh: "可以！你可以直接把干净且仍可穿着的旧衣或其他合规物品发布到 UMLoop（Books / Tech / Fashion / Dorm / Textile 分类下），选择 Affordable Resale（低价转卖）、Exchange（交换）或 Donation（免费捐赠）给其他马大同学；仅需回收处理时再使用 Kloth Cares 回收箱。",
         };
         return jsonWithSessionCookie(
           {
