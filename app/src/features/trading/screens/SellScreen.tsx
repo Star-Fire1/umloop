@@ -7,6 +7,69 @@ import { useApi } from "@/lib/api/http";
 import { type Category, type Listing } from "@/lib/data";
 import { Chip, Field, PrimaryButton, SectionTitle, Shell } from "@/components/ui/MarketplaceUI";
 
+const MAX_PHOTOS = 6;
+const MAX_INPUT_BYTES = 5 * 1024 * 1024;
+const MAX_SINGLE_IMAGE_BYTES = 700 * 1024;
+const MAX_TOTAL_IMAGES_BYTES = 900 * 1024;
+const TARGET_PER_IMAGE_BYTES = 120 * 1024;
+
+// Base64 data URLs are ASCII, so string length equals UTF-8 byte size in JSON/Firestore.
+const estimateDataUrlBytes = (dataUrl: string) => dataUrl.length;
+
+// Account for both `images` and the duplicated cover field `image: images[0]`.
+const estimateDocImageBytes = (list: string[]) =>
+    list.length === 0
+        ? 0
+        : list.reduce((sum, src) => sum + estimateDataUrlBytes(src), 0) + estimateDataUrlBytes(list[0]);
+
+const readFileAsDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+            if (typeof reader.result === "string") resolve(reader.result);
+            else reject(new Error("Invalid file data"));
+        };
+        reader.onerror = () => reject(reader.error || new Error("File read failed"));
+        reader.readAsDataURL(file);
+    });
+
+const loadImageElement = (src: string): Promise<HTMLImageElement> =>
+    new Promise((resolve, reject) => {
+        const img = new window.Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error("Image decode failed"));
+        img.src = src;
+    });
+
+const compressImageToBudget = (img: HTMLImageElement, targetBytes: number): string | null => {
+    const maxDims = [1200, 900, 720, 560];
+    const qualities = [0.72, 0.56, 0.42];
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+
+    let best = "";
+    let bestBytes = Number.POSITIVE_INFINITY;
+    for (const maxDim of maxDims) {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        for (const q of qualities) {
+            const candidate = canvas.toDataURL("image/jpeg", q);
+            const bytes = estimateDataUrlBytes(candidate);
+            if (bytes < bestBytes) {
+                best = candidate;
+                bestBytes = bytes;
+            }
+            if (bytes <= targetBytes) return candidate;
+        }
+    }
+    return best || null;
+};
+
 // Create or edit a listing using the same form.
 export function SellScreen({ editId }: { editId?: string }) {
     const router = useRouter();
@@ -16,6 +79,7 @@ export function SellScreen({ editId }: { editId?: string }) {
 
     // Keep selected image previews with the form state.
     const [images, setImages] = useState<string[]>(existing ? (existing.images?.length ? existing.images : [existing.image]) : (useApi ? [] : ["/images/desk.jpg", "/images/desk.jpg"]));
+    const imagesRef = useRef<string[]>(images);
 
     const [type, setType] = useState<"sell" | "donate" | "exchange">(existing?.type || "sell");
     const [title, setTitle] = useState(existing?.title || (useApi ? "" : "Foldable study table"));
@@ -26,10 +90,16 @@ export function SellScreen({ editId }: { editId?: string }) {
     const [pickup, setPickup] = useState(existing?.location || "Central Library");
     const fileInput = useRef<HTMLInputElement>(null);
 
+    useEffect(() => {
+        imagesRef.current = images;
+    }, [images]);
+
     // Load saved listing fields when editing an existing item.
     useEffect(() => {
         if (!editId || !existing) return;
-        setImages(existing.images?.length ? existing.images : [existing.image]);
+        const nextImages = existing.images?.length ? existing.images : [existing.image];
+        imagesRef.current = nextImages;
+        setImages(nextImages);
         setType(existing.type);
         setTitle(existing.title);
         setPrice(String(existing.price));
@@ -55,38 +125,61 @@ export function SellScreen({ editId }: { editId?: string }) {
                 setCondition(draft.condition);
                 setCategory(draft.category);
                 setDescription(draft.description);
-                setPickup(draft.pickup)
+                setPickup(draft.pickup);
             }
         } catch { }
-        setDraftLoaded(true)
+        setDraftLoaded(true);
     }, [editId]);
 
-    // Resize photos for the local preview.
-    const addPhotos = (files: FileList | null) => {
+    // Resize and compress photos to stay within per-image and document byte budgets.
+    const addPhotos = async (files: FileList | null) => {
         if (!files) return;
-        Array.from(files).slice(0, 6 - images.length).forEach(f => {
-            if (f.size > 4 * 1024 * 1024) {
-                inform("Choose images smaller than 4 MB.");
-                return;
+        const selectedFiles = Array.from(files);
+        const remaining = MAX_PHOTOS - imagesRef.current.length;
+        if (remaining <= 0) {
+            inform(`You can upload up to ${MAX_PHOTOS} photos per listing.`);
+            return;
+        }
+
+        for (const f of selectedFiles.slice(0, remaining)) {
+            if (!f.type.startsWith("image/")) {
+                inform("Please choose a valid image file (JPEG, PNG, WebP, or GIF).");
+                continue;
             }
-            const reader = new FileReader();
-            reader.onload = () => {
-                if (typeof reader.result !== 'string') return;
-                const img = new window.Image();
-                img.onload = () => {
-                    const canvas = document.createElement('canvas');
-                    const scale = Math.min(1, 1200 / Math.max(img.width, img.height));
-                    canvas.width = Math.round(img.width * scale);
-                    canvas.height = Math.round(img.height * scale);
-                    const ctx = canvas.getContext('2d');
-                    if (!ctx) return;
-                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                    setImages(p => [...p, canvas.toDataURL('image/jpeg', .72)].slice(0, 6))
-                };
-                img.src = reader.result
-            };
-            reader.readAsDataURL(f)
-        });
+            if (f.size > MAX_INPUT_BYTES) {
+                inform("Choose images smaller than 5 MB.");
+                continue;
+            }
+
+            let compressed: string | null = null;
+            try {
+                const dataUrl = await readFileAsDataUrl(f);
+                const img = await loadImageElement(dataUrl);
+                compressed = compressImageToBudget(img, TARGET_PER_IMAGE_BYTES);
+            } catch {
+                inform("Could not process this image. Try another photo.");
+                continue;
+            }
+
+            if (!compressed) {
+                inform("Could not process this image. Try another photo.");
+                continue;
+            }
+            if (imagesRef.current.length >= MAX_PHOTOS) break;
+
+            const nextBytes = estimateDataUrlBytes(compressed);
+            if (nextBytes > MAX_SINGLE_IMAGE_BYTES) {
+                inform("Photo is still larger than 700 KB after compression. Try a smaller photo.");
+                continue;
+            }
+            const nextImages = [...imagesRef.current, compressed].slice(0, MAX_PHOTOS);
+            if (estimateDocImageBytes(nextImages) > MAX_TOTAL_IMAGES_BYTES) {
+                inform("Total photo size exceeds the listing limit (950 KB). Remove a photo or use a smaller one.");
+                continue;
+            }
+            imagesRef.current = nextImages;
+            setImages(nextImages);
+        }
     };
 
     // Drafts stay on this device until the listing is published.
@@ -100,7 +193,7 @@ export function SellScreen({ editId }: { editId?: string }) {
             description,
             pickup
         }));
-        inform("Draft saved on this device.")
+        inform("Draft saved on this device.");
     };
 
     // Validate the form before adding or updating the listing.
@@ -117,6 +210,10 @@ export function SellScreen({ editId }: { editId?: string }) {
         }
         if (useApi && images.length === 0) {
             inform("Add a photo of the item.");
+            return;
+        }
+        if (estimateDocImageBytes(images) > MAX_TOTAL_IMAGES_BYTES) {
+            inform("Total photo size exceeds the listing limit (950 KB). Remove a photo or use a smaller one.");
             return;
         }
         const id = existing?.id || `listing-${Date.now()}`;
@@ -145,7 +242,7 @@ export function SellScreen({ editId }: { editId?: string }) {
         if (!saved) return;
         localStorage.removeItem('umloop-sell-draft');
         sessionStorage.setItem('umloop-last-listing', existing ? id : (typeof saved === 'object' ? saved.id : id));
-        router.push('/sell/success')
+        router.push('/sell/success');
     };
 
     return <Shell
@@ -154,7 +251,7 @@ export function SellScreen({ editId }: { editId?: string }) {
         action={<button className="header-round" aria-label="Close" onClick={() => router.push('/activity')}>
             <X size={20} />
         </button>}
-        fixedAction={<PrimaryButton type="submit" disabled={submitting} onClick={() => document.getElementById('listing-form')?.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }))}>
+        fixedAction={<PrimaryButton type="submit" disabled={submitting} onClick={() => (document.getElementById('listing-form') as HTMLFormElement | null)?.requestSubmit()}>
             {existing ? 'Save changes' : 'Publish listing'}
             <ArrowRight size={18} />
         </PrimaryButton>}
@@ -165,14 +262,17 @@ export function SellScreen({ editId }: { editId?: string }) {
                 <span>A new home for your pre-loved things.</span>
                 <button type="button" className="text-link" onClick={saveDraft}>Save draft</button>
             </div>
-            <SectionTitle action={`${images.length} of 6 added`}>Photos</SectionTitle>
+            <SectionTitle action={`${images.length} of ${MAX_PHOTOS} added`}>Photos</SectionTitle>
             <input
                 className="hidden-input"
                 type="file"
                 accept="image/*"
                 multiple
                 ref={fileInput}
-                onChange={e => addPhotos(e.target.files)}
+                onChange={e => {
+                    void addPhotos(e.target.files);
+                    e.target.value = "";
+                }}
             />
             {/* Let students preview and remove selected photos. */}
             <div className="photo-uploader">
@@ -181,12 +281,16 @@ export function SellScreen({ editId }: { editId?: string }) {
                     <button
                         type="button"
                         aria-label={`Remove photo ${i + 1}`}
-                        onClick={() => setImages(p => p.filter((_, j) => j !== i))}
+                        onClick={() => {
+                            const next = imagesRef.current.filter((_, j) => j !== i);
+                            imagesRef.current = next;
+                            setImages(next);
+                        }}
                     >
                         <X size={15} />
                     </button>
                 </div>)}
-                {images.length < 6 && <button type="button" className="upload-placeholder" onClick={() => fileInput.current?.click()}><Camera size={25} />Add photo</button>}
+                {images.length < MAX_PHOTOS && <button type="button" className="upload-placeholder" onClick={() => fileInput.current?.click()}><Camera size={25} />Add photo</button>}
             </div>
             <small className="helper">Show the whole item and any wear. First photo is the cover.</small>
             {/* Choose whether the listing is for sale or donation. */}
@@ -225,6 +329,7 @@ export function SellScreen({ editId }: { editId?: string }) {
                     <option value="Books">Books</option>
                     <option value="Tech">Tech</option>
                     <option value="Fashion">Fashion</option>
+                    <option value="Textile">Textile</option>
                 </select>
             </Field>
             <Field label="Description">
@@ -252,5 +357,5 @@ export function SellScreen({ editId }: { editId?: string }) {
             {/* Show the campus pickup reminder below the form. */}
             <div className="safety-inline"><ShieldCheck size={20} /> Arrange handovers in a public place on campus.</div>
         </form>
-    </Shell>
+    </Shell>;
 }
