@@ -2,6 +2,7 @@
 // Production REST API using Firebase Admin SDK for atomic buyer receipt confirmation & global reuse counter
 
 import crypto from "crypto";
+import nodemailer from "nodemailer";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, FieldPath } from "firebase-admin/firestore";
 import { adminAuth, adminDb } from "../../../backend/firebaseAdmin";
@@ -149,7 +150,7 @@ const OTP_IP_WINDOW_LIMIT = Math.max(
   Number.parseInt(process.env.OTP_IP_WINDOW_LIMIT || "20", 10) || 20
 );
 const OTP_IP_WINDOW_MS = 15 * 60 * 1000;
-const RESEND_TIMEOUT_MS = 8000;
+const SMTP_TIMEOUT_MS = 10000;
 
 const TIMEZONE_MY = "Asia/Kuala_Lumpur";
 
@@ -687,53 +688,23 @@ async function getAuthenticatedProfile(req: NextRequest): Promise<Profile | null
   };
 }
 
+function getSmtpConfig(): { user: string; pass: string; from: string } | null {
+  const user = process.env.SMTP_USER?.trim();
+  const pass = process.env.SMTP_PASS?.replace(/\s+/g, "");
+  if (!user || !pass) {
+    return null;
+  }
+  const from = process.env.OTP_FROM_EMAIL?.trim() || `UMLoop <${user}>`;
+  return { user, pass, from };
+}
+
 async function dispatchOtpEmail(
   email: string,
   code: string
 ): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
-  const resendKey = process.env.RESEND_API_KEY?.trim();
-  if (resendKey) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), RESEND_TIMEOUT_MS);
-    try {
-      const resp = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${resendKey}`,
-          "Content-Type": "application/json",
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          from: process.env.OTP_FROM_EMAIL || "UMLoop <onboarding@resend.dev>",
-          to: [email],
-          subject: "Your UMLoop Verification Code",
-          text: `Your UMLoop student verification code is ${code}. It expires in 10 minutes.`,
-        }),
-      });
-      if (!resp.ok) {
-        console.error("[UMLoop OTP] Resend HTTP error:", resp.status);
-        return {
-          ok: false,
-          status: 502,
-          message: "Failed to send verification email. Please try again later.",
-        };
-      }
-      return { ok: true };
-    } catch (err) {
-      console.error("[UMLoop OTP] Resend fetch failed:", err instanceof Error ? err.name : err);
-      return {
-        ok: false,
-        status: 502,
-        message: "Failed to send verification email. Please try again later.",
-      };
-    } finally {
-      clearTimeout(timeoutId);
-    }
-  }
-
-  // Never log plaintext OTPs or pretend mail succeeded in production
-  if (process.env.NODE_ENV === "production") {
-    console.error("[UMLoop OTP] RESEND_API_KEY is missing in production.");
+  const smtp = getSmtpConfig();
+  if (!smtp) {
+    console.error("[UMLoop OTP] SMTP_USER or SMTP_PASS is missing.");
     return {
       ok: false,
       status: 503,
@@ -741,8 +712,52 @@ async function dispatchOtpEmail(
     };
   }
 
-  console.info(`[UMLoop OTP - LOCAL DEV] ${email}: ${code}`);
-  return { ok: true };
+  const transporter = nodemailer.createTransport({
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
+    auth: {
+      user: smtp.user,
+      pass: smtp.pass,
+    },
+    connectionTimeout: SMTP_TIMEOUT_MS,
+    greetingTimeout: SMTP_TIMEOUT_MS,
+    socketTimeout: SMTP_TIMEOUT_MS,
+  });
+
+  try {
+    await transporter.sendMail({
+      from: smtp.from,
+      to: email,
+      subject: "Your UMLoop Verification Code",
+      text: `Your UMLoop student verification code is ${code}. It expires in 10 minutes.`,
+    });
+    return { ok: true };
+  } catch (err) {
+    const smtpErr =
+      err && typeof err === "object"
+        ? (err as {
+            name?: unknown;
+            code?: unknown;
+            responseCode?: unknown;
+            command?: unknown;
+          })
+        : null;
+    console.error("[UMLoop OTP] Gmail SMTP send failed:", {
+      name: typeof smtpErr?.name === "string" ? smtpErr.name : typeof err,
+      code: typeof smtpErr?.code === "string" ? smtpErr.code : undefined,
+      responseCode:
+        typeof smtpErr?.responseCode === "number" ? smtpErr.responseCode : undefined,
+      command: typeof smtpErr?.command === "string" ? smtpErr.command : undefined,
+    });
+    return {
+      ok: false,
+      status: 502,
+      message: "Failed to send verification email. Please try again later.",
+    };
+  } finally {
+    transporter.close();
+  }
 }
 
 function computeListingThreadId(listingId: string, emailA: string, emailB: string): string {
@@ -928,6 +943,15 @@ async function handleRequest(
       const email = body.email.trim().toLowerCase();
       if (!isValidUmEmail(email)) {
         return errorResponse(req, "Only @siswa.um.edu.my student emails are eligible.", 403);
+      }
+
+      if (!getSmtpConfig()) {
+        console.error("[UMLoop OTP] SMTP_USER or SMTP_PASS is missing.");
+        return errorResponse(
+          req,
+          "Email verification service is temporarily unavailable.",
+          503
+        );
       }
 
       const code = String(crypto.randomInt(100000, 999999));
