@@ -640,10 +640,13 @@ function retrieveIntent(queryText: string) {
   ];
   const isToyException = toyExceptionKeywords.some((kw) => matchesKeyword(qLower, kw));
 
-  // Guard: "laptop bag" / "computer bag" should be treated as a bag, not an electronic laptop
-  const isLaptopBagException = [
-    "laptop bag", "laptop bags", "computer bag", "computer bags", "电脑包"
-  ].some((kw) => matchesKeyword(qLower, kw));
+// Guard: strip device bags/pouches/sleeves before checking electronic device keywords
+  // so "laptop bag" / "phone bag" / "phone pouch" aren't rejected, while mixed queries
+  // like "laptop and laptop bag" or "phone case" still trigger rejection.
+  const qWithoutDeviceBags = qLower.replace(
+    /\b(?:laptop|computer|phone)[\s-]+(?:bags?|pouch(?:es)?|sleeves?)\b|\bbeg[\s-]+(?:laptop|komputer(?:[\s-]+riba)?|telefon)\b|(?:笔记本)?电脑包|手机包|手机袋/gi,
+    " "
+  );
 
   const fabricLengthStatus = isRecyclingQuery ? parseFabricLengthStatus(qLower) : null;
 
@@ -651,7 +654,7 @@ function retrieveIntent(queryText: string) {
     "pillow", "pillows", "bolster", "bolsters", "mattress", "mattresses", "mattress topper",
     "furniture", "rack", "racks", "chair", "chairs", "plastic chair",
     "electrical", "appliance", "appliances", "rice cooker", "cooker",
-    "phone", "phones", "phone case", "phone cases", "charger", "chargers", "phone charger",
+    "phone case", "phone cases", "charger", "chargers", "phone charger",
     "e-waste", "ewaste",
     "capacitor", "capacitors", "electronic", "electronics",
     "soiled", "dirty", "wet", "damp",
@@ -659,22 +662,21 @@ function retrieveIntent(queryText: string) {
     "cardboard", "box", "boxes", "textbook", "textbooks", "book", "books",
     "shredded",
     "bantal", "tilam", "perabot", "kotor", "basah", "kaca", "logam", "kertas",
-    "kerusi plastik", "periuk nasi", "telefon", "pengecas", "komputer", "surat khabar",
+    "kerusi plastik", "periuk nasi", "pengecas", "surat khabar",
     "枕头", "床垫", "家具", "电器", "脏", "脏衣服", "湿", "湿衣服", "湿毛巾",
     "玻璃", "金属", "废纸", "报纸", "纸箱", "碎布",
-    "电饭煲", "电饭锅", "塑料椅", "手机", "充电器", "电子", "电容", "电容器", "衣架", "课本", "旧书", "书本"
+    "电饭煲", "电饭锅", "塑料椅", "充电器", "电子", "电容", "电容器", "衣架", "课本", "旧书", "书本"
   ];
-  const hasLaptopReject =
-    !isLaptopBagException &&
-    ["laptop", "laptops", "computer", "computers", "电脑", "笔记本电脑"].some((kw) =>
-      matchesKeyword(qLower, kw)
-    );
+  const hasDeviceReject = [
+    "laptop", "laptops", "computer", "computers",
+    "phone", "phones",
+    "telefon", "komputer",
+    "电脑", "笔记本电脑", "手机"
+  ].some((kw) => matchesKeyword(qWithoutDeviceBags, kw));
   const hasExplicitReject =
     rejectedKeywords.some((kw) => matchesKeyword(qLower, kw)) ||
-    hasLaptopReject ||
+    hasDeviceReject ||
     (!isToyException && matchesKeyword(qLower, "plastic"));
-  const isExplicitlyRejectedItem =
-    isRecyclingQuery && (fabricLengthStatus === "under1m" || hasExplicitReject);
 
   const uncertainKeywords = [
     "curtain", "curtains", "blanket", "blankets",
