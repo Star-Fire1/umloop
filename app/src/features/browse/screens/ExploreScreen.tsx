@@ -60,7 +60,7 @@ export function ExploreScreen() {
             <input
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                placeholder="Search books, tech, fashion & dorm"
+                placeholder="Search books, tech, fashion, dorm & textile"
                 aria-label="Search listings"
             />
             {search ? <button aria-label="Clear search" onClick={() => setSearch("")}>
@@ -76,7 +76,7 @@ export function ExploreScreen() {
         <div className="explore-heading">
             <div>
                 <h1>Explore categories</h1>
-                <p>Browse books, tech, fashion &amp; dorm finds · Universiti Malaya</p>
+                <p>Browse books, tech, fashion, dorm &amp; textile finds · Universiti Malaya</p>
             </div>
             <Link href="/filter" className="filter-link" aria-label="Filter and sort">
                 <SlidersHorizontal size={21} />
