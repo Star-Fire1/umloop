@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent } from "react";
 import { HelpCircle, Send, X } from "lucide-react";
 import styles from "./FaqAssistant.module.css";
 
@@ -14,6 +14,42 @@ const FAQ_ITEMS = [
     { key: "q6", title: "How does clothing recycling work?" }
 ];
 const COUNT_KEY = "umloop-faq-count";
+const TRAILING_PUNCT_PATTERN = /[.,;:!?\]"'”’）】。，、；：！？》』]+$/;
+
+function renderTextWithLinks(text: string) {
+    const urlPattern = /(https?:\/\/[^\s<>]+)/gi;
+    return text.split(urlPattern).map((part, idx) => {
+        if (!/^https?:\/\//i.test(part)) return part;
+
+        let cleanUrl = part.replace(TRAILING_PUNCT_PATTERN, "");
+        while (cleanUrl.endsWith(")")) {
+            const opens = (cleanUrl.match(/\(/g) || []).length;
+            const closes = (cleanUrl.match(/\)/g) || []).length;
+            if (closes > opens) {
+                cleanUrl = cleanUrl.slice(0, -1).replace(TRAILING_PUNCT_PATTERN, "");
+            } else {
+                break;
+            }
+        }
+
+        try {
+            const parsed = new URL(cleanUrl);
+            if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return part;
+        } catch {
+            return part;
+        }
+
+        const trailing = part.slice(cleanUrl.length);
+        return (
+            <Fragment key={idx}>
+                <a href={cleanUrl} target="_blank" rel="noopener noreferrer">
+                    {cleanUrl}
+                </a>
+                {trailing}
+            </Fragment>
+        );
+    });
+}
 
 // Keep the chatbot available without leaving the marketplace.
 export function FaqAssistant() {
@@ -63,7 +99,7 @@ export function FaqAssistant() {
             <div className={styles.body}>
                 <p className={styles.note}>Choose a question or ask about UMLoop and Kloth Cares recycling.</p>
                 <div className={styles.questions}>{FAQ_ITEMS.map(item => <button type="button" key={item.key} disabled={busy || count >= 5} onClick={() => void ask(item.key)}>{item.title}</button>)}</div>
-                {answer && <div className={styles.answer} role="status"><b>{answer.question}</b><p>{answer.answer}</p></div>}
+                {answer && <div className={styles.answer} role="status"><b>{answer.question}</b><p>{renderTextWithLinks(answer.answer)}</p></div>}
                 {error && <p role="alert" className={styles.error}>{error}</p>}
             </div>
             <form className={styles.form} onSubmit={submit}><input aria-label="Ask a UMLoop question" placeholder="Ask a question…" value={query} onChange={event => setQuery(event.target.value)} disabled={busy || count >= 5} /><button type="submit" aria-label="Send question" disabled={busy || count >= 5 || !query.trim()}><Send size={18} /></button></form>
