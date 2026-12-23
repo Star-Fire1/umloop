@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Search } from "lucide-react";
 
-export const CATEGORIES = ["All", "Books", "Tech", "Fashion", "Dorm"] as const;
+export const CATEGORIES = ["All", "Books", "Tech", "Fashion", "Dorm", "Textile"] as const;
 
 export type FilterState = {
     buying: boolean;
