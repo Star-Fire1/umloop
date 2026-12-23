@@ -52,13 +52,88 @@ interface SessionEntry {
 const memorySessions = new Map<string, SessionEntry>();
 const memoryIpWindows = new Map<string, SessionEntry>();
 
+// Cache ephemeral secret per runtime instance so sign/verify match if env secret is missing
+let ephemeralProdSecret: string | null = null;
+
 function getSessionSecret(): string {
-  return (
-    process.env.SESSION_SECRET ||
-    process.env.FAQ_SESSION_SECRET ||
-    process.env.GEMINI_API_KEY ||
-    "umloop-faq-local-fallback-secret"
-  );
+  const configured = process.env.SESSION_SECRET || process.env.FAQ_SESSION_SECRET;
+  if (configured && configured.trim().length > 0) {
+    return configured.trim();
+  }
+  if (process.env.NODE_ENV === "production") {
+    if (!ephemeralProdSecret) {
+      console.warn(
+        "[/api/faq] SESSION_SECRET / FAQ_SESSION_SECRET is missing; using ephemeral instance secret."
+      );
+      ephemeralProdSecret = crypto.randomBytes(32).toString("hex");
+    }
+    return ephemeralProdSecret;
+  }
+  return "umloop-faq-local-dev-secret";
+}
+
+function getTrustedOrigins(request: Request): Set<string> {
+  const envOrigins = (process.env.ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((s) => s.trim().replace(/\/+$/, ""))
+    .filter((s) => Boolean(s) && !s.includes("*"));
+
+  const allowlist = new Set<string>([
+    "https://umloop.vercel.app",
+    "http://localhost:3000",
+    "http://localhost:3001",
+    ...envOrigins,
+  ]);
+
+  const protoRaw = request.headers.get("x-forwarded-proto");
+  const proto = protoRaw
+    ? protoRaw.split(",")[0]?.trim() || "https"
+    : request.url.startsWith("https://")
+    ? "https"
+    : "http";
+  const hostRaw = request.headers.get("x-forwarded-host") || request.headers.get("host") || "";
+  const host = hostRaw.split(",")[0]?.trim();
+  if (host) {
+    allowlist.add(`${proto}://${host}`);
+  }
+
+  try {
+    const reqOrigin = new URL(request.url).origin;
+    if (reqOrigin && reqOrigin !== "null") {
+      allowlist.add(reqOrigin);
+    }
+  } catch {
+    // Ignore malformed request URL
+  }
+
+  return allowlist;
+}
+
+function isTrustedFaqOrigin(request: Request): boolean {
+  const secFetchSite = request.headers.get("sec-fetch-site")?.toLowerCase();
+  if (secFetchSite === "cross-site") return false;
+
+  const allowlist = getTrustedOrigins(request);
+
+  const origin = request.headers.get("origin");
+  if (origin !== null) {
+    const normalized = origin.trim().replace(/\/+$/, "");
+    if (!normalized || normalized === "null") return false;
+    return allowlist.has(normalized);
+  }
+
+  const referer = request.headers.get("referer");
+  if (referer) {
+    try {
+      const refOrigin = new URL(referer).origin;
+      return allowlist.has(refOrigin);
+    } catch {
+      return false;
+    }
+  }
+
+  // Allow non-browser CLI/server requests with no Origin, Referer, or cross-site Sec-Fetch-Site
+  return true;
 }
 
 function signSessionId(sid: string): string {
@@ -95,7 +170,12 @@ function parseCookieValue(cookieHeader: string | null, name: string): string | u
     if (idx === -1) continue;
     const key = pair.slice(0, idx).trim();
     if (key === name) {
-      return decodeURIComponent(pair.slice(idx + 1).trim());
+      const raw = pair.slice(idx + 1).trim();
+      try {
+        return decodeURIComponent(raw);
+      } catch {
+        return undefined;
+      }
     }
   }
   return undefined;
@@ -650,6 +730,21 @@ export async function POST(request: Request) {
   const startTime = Date.now();
   const now = Date.now();
 
+  // 0. Same-origin / allowlisted Origin check (blocks cross-site quota abuse)
+  if (!isTrustedFaqOrigin(request)) {
+    return NextResponse.json(
+      {
+        question: "Forbidden",
+        answer: "Cross-site requests are not allowed.",
+        tokensUsed: 0,
+        latencyMs: Date.now() - startTime,
+        outcome: "FAILURE_FORBIDDEN",
+        mode: "Origin Guardrail (/api/faq)",
+      },
+      { status: 403 }
+    );
+  }
+
   // 1. Safe JSON parsing & strict body shape validation (BUG-60)
   let rawBody: unknown;
   try {
@@ -768,16 +863,17 @@ export async function POST(request: Request) {
   const sid = verifiedSid || crypto.randomUUID();
   const shouldSetCookie = !verifiedSid;
 
-  const clientCountNum = Number(rawClientCount ?? 0);
   const safeClientCount =
-    Number.isFinite(clientCountNum) && clientCountNum > 0 ? Math.floor(clientCountNum) : 0;
+    typeof rawClientCount === "number" && Number.isFinite(rawClientCount) && rawClientCount > 0
+      ? Math.floor(rawClientCount)
+      : 0;
 
   const clientIp = getClientIp(request);
-  const ipAllowed = checkAndIncrementIpQuota(clientIp, now);
   const serverCount = await getServerSessionCount(sid, now);
   const effectiveCount = Math.max(serverCount, safeClientCount);
 
-  if (!ipAllowed || effectiveCount >= MAX_QUERIES_PER_SESSION) {
+  // Check session cap BEFORE incrementing IP quota so blocked retries don't drain shared campus NAT IP
+  if (effectiveCount >= MAX_QUERIES_PER_SESSION || !checkAndIncrementIpQuota(clientIp, now)) {
     return jsonWithSessionCookie(
       {
         question: cleanQ || "Approved FAQ Query",
@@ -852,16 +948,20 @@ You support English, Bahasa Melayu, and Chinese. Always reply in the SAME langua
 - If the question is completely unrelated to UMLoop, campus items, or Kloth recycling (e.g., weather, coding help, general trivia), begin your reply with EXACTLY "OUT_OF_SCOPE:" and politely decline in natural language.
 `;
 
-      if (isRealGeminiKey) {
+      if (isRealGeminiKey && serverApiKey) {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+        const safeQuestionForPrompt = cleanQ.replace(/[<>]/g, " ");
 
         try {
           const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${serverApiKey}`,
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
             {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": serverApiKey,
+              },
               signal: controller.signal,
               body: JSON.stringify({
                 contents: [
@@ -869,7 +969,7 @@ You support English, Bahasa Melayu, and Chinese. Always reply in the SAME langua
                     role: "user",
                     parts: [
                       {
-                        text: `${ragSystemPrompt}\n\n<campus_listings_data>\n${inventoryContextBlock}\n</campus_listings_data>\n\n<student_question>\n${cleanQ}\n</student_question>`,
+                        text: `${ragSystemPrompt}\n\n<campus_listings_data>\n${inventoryContextBlock}\n</campus_listings_data>\n\n<student_question>\n${safeQuestionForPrompt}\n</student_question>`,
                       },
                     ],
                   },
@@ -917,12 +1017,23 @@ You support English, Bahasa Melayu, and Chinese. Always reply in the SAME langua
                 shouldSetCookie ? sid : null
               );
             }
+            console.warn("[/api/faq] Gemini returned empty text:", {
+              finishReason: data?.candidates?.[0]?.finishReason,
+            });
+          } else {
+            console.warn("[/api/faq] Gemini HTTP error:", response.status);
           }
-        } catch {
+        } catch (err) {
           // BUG-61: Timeout, abort, network failure, or invalid JSON gracefully falls back below
+          console.warn(
+            "[/api/faq] Gemini fetch failed, using deterministic fallback:",
+            err instanceof Error ? err.name : err
+          );
         } finally {
           clearTimeout(timeoutId);
         }
+      } else {
+        console.warn("[/api/faq] GEMINI_API_KEY missing or placeholder; using fallback rules.");
       }
 
       // Deterministic Multilingual Fallback (also active on Gemini timeout / 429 / network error / empty reply)
@@ -1249,7 +1360,8 @@ You support English, Bahasa Melayu, and Chinese. Always reply in the SAME langua
       request,
       shouldSetCookie ? sid : null
     );
-  } catch {
+  } catch (err) {
+    console.error("[/api/faq] Unhandled error:", err);
     return jsonWithSessionCookie(
       {
         question: cleanQ || "System Error",
