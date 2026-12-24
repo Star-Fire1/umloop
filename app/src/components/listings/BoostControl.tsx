@@ -103,14 +103,14 @@ export function BoostControl({ listing, transactions, loading, error, onSubmitte
                     <h3>Payment sent for review</h3><p>We have recorded your payment reference. Your listing will only be promoted after the team verifies the transfer.</p>
                     <button type="button" className="primary-button" onClick={() => setOpen(false)}>Done</button>
                 </div> : <>
-                    <div className={styles.amount}><span>One boost · 7 days once approved</span><strong>RM 5.00</strong></div>
+                    <div className={styles.amount}><span>Boosts your listing for 7 days once approved</span><strong>RM 5.00</strong></div>
                     <img className={styles.qr} src="/images/duitnow-qr-placeholder.svg" alt="Placeholder for the official UMLoop DuitNow QR code" />
-                    <p className={styles.hint}><strong>QR placeholder.</strong> Do not pay with this image. The team must replace it with the official UMLoop merchant QR before payments open.</p>
+                    <p className={styles.hint}>QR placeholder. Replace with our actual QR code later</p>
                     <div className={styles.instructions}>Scan the official QR in your banking app, transfer <strong>RM 5.00</strong>, then enter the transaction reference below. Keep your receipt until the transfer is checked.</div>
                     <label className={styles.label} htmlFor={`${titleId}-ref`}>Bank transfer reference</label>
                     <input className={styles.reference} id={`${titleId}-ref`} value={reference} maxLength={120} placeholder="Reference from your bank receipt" onChange={event => setReference(event.target.value)} autoComplete="off" />
                     <label className={styles.checkboxRow}><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> <span>I have transferred RM 5.00 using the official UMLoop QR.</span></label>
-                    {!submitEnabled && <div className={styles.warning} role="note"><AlertCircle size={17} /> <span>QR submission is not enabled yet. The backend must first save payments as <b>Pending</b>, verify them, and block repeat boosts.</span></div>}
+                    {/* can use later {!submitEnabled && <div className={styles.warning} role="note"><AlertCircle size={17} /> <span>QR submission is not enabled yet. The backend must first save payments as <b>Pending</b>, verify them, and block repeat boosts.</span></div>}*/}
                     {feedback && <p className={styles.error} role="alert">{feedback}</p>}
                     <div className={styles.listingId}>Listing ID: <code>{listing.id}</code> <button type="button" onClick={() => void copyListingId()}><Copy size={14} /> {copied ? "Copied" : "Copy"}</button></div>
                     <div className={styles.actions}>
