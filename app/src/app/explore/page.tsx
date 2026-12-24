@@ -70,7 +70,7 @@ export default function Page() {
     return <Shell title="Explore" current="/explore" className={`explore-redesign ${styles.page}`}>
         <div className="page-crumb">UMLoop / Explore</div>
         <div className="heading-row">
-            <div><h1>The campus has good things.</h1><p>Books, tech, fashion and dorm finds — all in one place.</p></div>
+            <div><h1>The campus has good things.</h1><p>Books, tech, fashion, dorm and textile finds — all in one place.</p></div>
         </div>
         <div className="explore-categories">
             <div className="chip-row">{CATEGORIES.map(value => <Chip key={value} active={category === value} onClick={() => setCategory(value)}>{value === "All" ? "All categories" : value}</Chip>)}<Link href="/recycle" className="chip">Recyclable</Link></div>

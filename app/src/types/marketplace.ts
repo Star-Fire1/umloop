@@ -1,4 +1,4 @@
-export type Category = "Books" | "Tech" | "Fashion" | "Dorm";
+export type Category = "Books" | "Tech" | "Fashion" | "Dorm" | "Textile";
 export type ReuseCategory = "Exchange" | "Donation" | "Affordable Resale" | "Recyclable";
 // Use the same status strings as the backend database.
 export type ListingStatus = "Available" | "Reserved" | "Completed" | "Removed";
@@ -62,6 +62,8 @@ export type PickupRequest = {
     location: string;
     request_status: RequestStatus;
     is_test: boolean;
+    is_owner?: boolean;
+    is_requester?: boolean;
     confirmed_by_requester?: boolean;
     confirmed_by_owner?: boolean;
 };

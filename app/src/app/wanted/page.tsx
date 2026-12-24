@@ -39,7 +39,7 @@ export default function Page() {
     return <Shell title="Wanted" current="/wanted" className={`wanted-redesign ${styles.page}`}>
         <div className="page-crumb">UMLoop / Wanted</div>
         <div className="heading-row"><div><h1>Ask the campus. Keep it in the loop.</h1><p>Wanted requests are community posts, not requests to buy an existing listing.</p></div><Link href="/activity" className="outline-action">My requests</Link></div>
-        <div className="chip-row wanted-category-row">{["All requests", "Books", "Tech", "Fashion", "Dorm"].map(value => <Chip key={value} active={category === value} onClick={() => setCategory(value)}>{value}</Chip>)}</div>
+        <div className="chip-row wanted-category-row">{["All requests", "Books", "Tech", "Fashion", "Dorm", "Textile"].map(value => <Chip key={value} active={category === value} onClick={() => setCategory(value)}>{value}</Chip>)}</div>
         <div className="wanted-workspace">
             <div className="wanted-list">{entries.map(item => <article className="white-card wanted-board-card" key={item.id}>
                 <div className="deck-owner"><Avatar name={item.requester} /><span><b>{item.requester}</b><small>UM student · {item.posted}</small></span></div>
@@ -52,7 +52,7 @@ export default function Page() {
             <form className="white-card wanted-form" onSubmit={submit}>
                 <h2>Post a Wanted request</h2><p>Tell other students what you need. Offers arrive in your inbox.</p>
                 <label>What are you looking for?<input required value={title} placeholder="Scientific calculator" onChange={event => setTitle(event.target.value)} /></label>
-                <div className="two-fields"><label>Budget (RM)<input type="number" min="0" max="10000" value={budget} onChange={event => setBudget(Number(event.target.value))} /></label><label>Category<select value={kind} onChange={event => setKind(event.target.value as Category)}>{["Books", "Tech", "Fashion", "Dorm"].map(value => <option key={value}>{value}</option>)}</select></label></div>
+                <div className="two-fields"><label>Budget (RM)<input type="number" min="0" max="10000" value={budget} onChange={event => setBudget(Number(event.target.value))} /></label><label>Category<select value={kind} onChange={event => setKind(event.target.value as Category)}>{["Books", "Tech", "Fashion", "Dorm", "Textile"].map(value => <option key={value}>{value}</option>)}</select></label></div>
                 <div className="chip-row"><button type="button" className={`chip ${!donation ? "active" : ""}`} onClick={() => setDonation(false)}>Buy</button><button type="button" className={`chip ${donation ? "active" : ""}`} onClick={() => setDonation(true)}>Open to donation</button></div>
                 <label>A little detail<textarea required value={description} onChange={event => setDescription(event.target.value)} placeholder="Looking for a working calculator for classes. I can meet at the library." /></label>
                 <label>Pickup preference<input value={pickup} onChange={event => setPickup(event.target.value)} /></label>

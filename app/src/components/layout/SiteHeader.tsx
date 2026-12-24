@@ -59,7 +59,7 @@ export function SiteHeader({ current }: { current?: string }) {
                 <input
                     ref={searchInput}
                     aria-label="Search campus listings"
-                    placeholder="Search books, tech, fashion & dorm"
+                    placeholder="Search books, tech, fashion, dorm & textile"
                     value={query}
                     onChange={event => setQuery(event.target.value)}
                 />

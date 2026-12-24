@@ -22,7 +22,7 @@ export function WantedScreen() {
     >
         <PageIntro title="Someone’s spare. Someone’s need." subtitle="Ask the UM community for something you need — or help a fellow student find it." />
         <div className="chip-row wanted-tabs">
-            {["All needs", "Books", "Dorm", "Tech"].map(c => <Chip key={c} active={cat === c} onClick={() => setCat(c)}>
+            {["All needs", "Books", "Tech", "Fashion", "Dorm", "Textile"].map(c => <Chip key={c} active={cat === c} onClick={() => setCat(c)}>
                 {c}
             </Chip>)}
         </div>

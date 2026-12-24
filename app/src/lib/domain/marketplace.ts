@@ -76,7 +76,11 @@ export function completedReuseCounts(listings: Listing[]): Record<ReuseCategory,
         Recyclable: 0
     };
     for (const listing of listings) {
-        if (listing.status === "Completed" && listing.is_test === false) {
+        if (
+            listing.status === "Completed" &&
+            listing.is_test === false &&
+            Object.prototype.hasOwnProperty.call(totals, listing.reuse_category)
+        ) {
             totals[listing.reuse_category] += 1;
         }
     }

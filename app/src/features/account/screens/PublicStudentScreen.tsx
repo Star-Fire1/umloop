@@ -7,8 +7,13 @@ import { Avatar, PageIntro, Shell, Verified } from "@/components/ui/MarketplaceU
 // Show one student's public listings.
 export function PublicStudentScreen({ name }: { name: string }) {
     const { listings } = useMarket();
-    // Decode the student name from the URL.
-    const student = decodeURIComponent(name);
+    // Decode the student name from the URL safely.
+    let student = name;
+    try {
+        student = decodeURIComponent(name);
+    } catch {
+        /* keep raw */
+    }
     // Show only listings by this student.
     const items = listings.filter(l => l.seller === student);
     return <Shell title="Student profile" back="/explore">
@@ -19,7 +24,7 @@ export function PublicStudentScreen({ name }: { name: string }) {
                     <strong>
                         {student}
                     </strong>
-                    <Verified />
+                    {items.length > 0 && <Verified />}
                     <small>Universiti Malaya student</small>
                 </span>
             </div>
@@ -40,5 +45,5 @@ export function PublicStudentScreen({ name }: { name: string }) {
                 </div>
             </Link>)}
         </div>
-    </Shell>
+    </Shell>;
 }
