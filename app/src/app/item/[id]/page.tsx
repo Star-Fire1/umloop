@@ -60,14 +60,22 @@ export default function Page() {
             </section>
             <aside className="detail-side">
                 <div className="white-card purchase-panel">
-                    <div className="chip-row"><span className="chip active">{item.type === "donate" ? "Donation" : "Buy"}</span><span className="chip">{item.condition}</span><span className="chip">{available ? "Available" : item.status}</span></div>
+                    <div className="chip-row">
+                        <span className="chip active">
+                            {item.type === "donate" ? "Donation" : (item.type === "exchange" ? "Exchange": "Buy")}
+                        </span>
+                        <span className="chip">{item.condition}</span>
+                        <span className="chip">{available ? "Available" : item.status}</span>
+                    </div>
                     <h2 className="purchase-title">{item.title}</h2>
-                    <div className="detail-price">{money(item.price)}</div>
-                    <p className="aside-muted">{item.type === "donate" ? "A gift to another UM student." : "Asking price · Student to student"}</p>
+                    <div className="detail-price">{item.type === "exchange" ? "Exchange" : money(item.price)}</div>
+                    <p className="aside-muted">{item.type === "donate"? "A gift to another UM student.": item.type === "exchange"? "Available for exchange with another UM student.": "Asking price · Student to student"}</p>
                     <hr />
                     <h4>Campus pickup</h4><p>{item.location}</p><p className="aside-muted">Agree on a time in chat. No online payment is processed by UMLoop.</p>
-                    {available || item.owner ? <Link href={requestHref} className="primary-button">{item.owner ? "Manage my listing" : item.type === "donate" ? "Request donation" : `Request to buy · ${money(item.price)}`} <ArrowRight size={16} /></Link> : <button className="primary-button" disabled>Item unavailable</button>}
-                    {!item.owner && <button className="secondary-button" onClick={chat}><MessageCircle size={16} /> Chat with {item.type === "donate" ? "donor" : "seller"}</button>}
+                    {available || item.owner ? <Link href={requestHref} className="primary-button">
+                        {item.owner ? "Manage my listing" : item.type === "donate"? "Request donation": item.type === "exchange"? "Request exchange": `Request to buy · ${money(item.price)}`} <ArrowRight size={16} />
+                    </Link> : <button className="primary-button" disabled>Item unavailable</button>}
+                    {!item.owner && <button className="secondary-button" onClick={chat}><MessageCircle size={16} /> Chat with {item.type === "donate" ? "donor" : "owner"}</button>}
                     <small>Seller acceptance is required. A chat offer is not a protected payment.</small>
                 </div>
                 <div className="white-card detail-seller-card">
