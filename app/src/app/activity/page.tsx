@@ -11,10 +11,13 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Empty } from "@/components/ui/Empty";
 import { ItemRow } from "@/components/listings/ItemRow";
 import { Shell } from "@/components/layout/Shell";
+import { BoostControl } from "@/components/listings/BoostControl";
+import { useBoostHistory } from "@/hooks/useBoostHistory";
 
 // Show pickup progress and keep owned listings one tab away.
 export default function Page() {
     const { listings, requests, pauseListing, completeRequest } = useMarket();
+    const { transactions, loading: boostsLoading, error: boostsError, addTransaction } = useBoostHistory();
     const [tab, setTab] = useState("Campus pickups");
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const mine = listings.filter(item => item.owner);
@@ -27,7 +30,7 @@ export default function Page() {
         <div className="heading-row"><div><h1>Your next loop is lined up.</h1><p>Track campus pickups and manage your marketplace activity.</p></div><Link className="outline-action" href="/sell"><Plus size={16} /> New listing</Link></div>
         <div className="chip-row activity-category-row">{["Campus pickups", "Completed", "Cancelled", "My listings"].map(value => <button key={value} className={`chip ${tab === value ? "active" : ""}`} onClick={() => { setTab(value); setSelectedId(null); }}>{value}</button>)}</div>
         {tab === "My listings" ? <div className="seller-items">
-            {mine.map(listing => <article className="white-card seller-listing-row" key={listing.id}><ItemRow item={listing} /><div className="seller-status"><span className="subtle-tag">{listing.is_paused ? "Paused" : listing.status}</span><small>Organic listing · {money(listing.price)}</small></div><div className="inline-actions"><Link href={`/sell/edit/${listing.id}`} className="outline-action"><PenLine size={15} /> Edit</Link><button className="outline-action" onClick={() => void pauseListing(listing.id)}><Pause size={15} /> {listing.is_paused ? "Resume" : "Pause"}</button><Link href={`/item/${listing.id}`} className="outline-action">View</Link></div></article>)}
+            {mine.map(listing => <article className="white-card seller-listing-row" key={listing.id}><ItemRow item={listing} /><div className="seller-status"><span className="subtle-tag">{listing.is_paused ? "Paused" : listing.status}</span><small>{listing.is_boosted ? "Promoted" : transactions.some(tx => tx.listingId === listing.id && tx.status === "Completed") ? "Previously boosted" : transactions.some(tx => tx.listingId === listing.id && tx.status === "Pending") ? "Boost review pending" : "Organic listing"} · {money(listing.price)}</small></div><div className="inline-actions"><Link href={`/sell/edit/${listing.id}`} className="outline-action"><PenLine size={15} /> Edit</Link><button className="outline-action" onClick={() => void pauseListing(listing.id)}><Pause size={15} /> {listing.is_paused ? "Resume" : "Pause"}</button><Link href={`/item/${listing.id}`} className="outline-action">View</Link><BoostControl listing={listing} transactions={transactions.filter(tx => tx.listingId === listing.id)} loading={boostsLoading} error={boostsError} onSubmitted={addTransaction} /></div></article>)}
             {!mine.length && <Empty icon={Plus} title="No listings yet" subtitle="Post an item to start a new campus loop." action={<Link href="/sell" className="primary-button">Create listing</Link>} />}
         </div> : <div className="activity-workspace">
             <aside className="activity-list">{selectedRequests.map(request => { const listing = listings.find(value => value.id === request.listingId); return listing && <button key={request.id} className={`white-card activity-preview ${selected?.id === request.id ? "selected" : ""}`} onClick={() => setSelectedId(request.id)}><div className="next-item"><img src={listing.image} alt="" /><span><b>{listing.title}</b><strong>{money(listing.price)}</strong><small>{listing.condition} · {listing.seller}</small></span></div><span className="subtle-tag">{request.request_status === "Accepted" ? "Accepted · Pickup arranged" : request.request_status}</span><small>{request.date}</small></button>; })}

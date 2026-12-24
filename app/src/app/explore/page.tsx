@@ -48,6 +48,7 @@ export default function Page() {
         if (filters.sort === "Lowest price") items = [...items].sort((a, b) => a.price - b.price);
         if (filters.sort === "Highest price") items = [...items].sort((a, b) => b.price - a.price);
         if (filters.sort === "Newest") items = [...items].reverse();
+        if (filters.sort === "Best match") items = [...items].sort((a, b) => Number(Boolean(b.is_boosted)) - Number(Boolean(a.is_boosted)));
         return items;
     }, [available, paused, search, category, kind, filters]);
 
@@ -65,7 +66,9 @@ export default function Page() {
         sessionStorage.removeItem(filterKey);
     };
 
-    const promoted = available.find(item => item.id === "desk");
+    // Show actual active boosts only, and respect the current search/filter choices.
+    const promoted = available.find(item => item.is_boosted && results.some(result => result.id === item.id));
+    const gridResults = promoted ? results.filter(item => item.id !== promoted.id) : results;
 
     return <Shell title="Explore" current="/explore" className={`explore-redesign ${styles.page}`}>
         <div className="page-crumb">UMLoop / Explore</div>
@@ -105,7 +108,7 @@ export default function Page() {
                     <div className="promoted-note"><span>Promoted</span><small>Paid placement · Same campus, a little more visibility.</small></div>
                     <Link href={`/item/${promoted.id}`} className="outline-action">View listing <ArrowRight size={15} /></Link>
                 </div>}
-                {results.length ? <div className="items-grid">{results.map(item => <ItemCard item={item} key={item.id} />)}</div> : <Empty icon={Search} title="No finds with these filters" subtitle="Try another keyword or reset the filters." action={<button className="outline-action" onClick={reset}>Reset filters</button>} />}
+                {gridResults.length ? <div className="items-grid">{gridResults.map(item => <ItemCard item={item} key={item.id} />)}</div> : !promoted ? <Empty icon={Search} title="No finds with these filters" subtitle="Try another keyword or reset the filters." action={<button className="outline-action" onClick={reset}>Reset filters</button>} /> : null}
                 <div className="explore-bottom"><span>You’re all caught up with these campus finds.</span><Link href="/wanted/new" className="outline-action">Post a Wanted request</Link></div>
             </section>
         </div>

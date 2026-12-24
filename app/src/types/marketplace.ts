@@ -25,6 +25,9 @@ export type Listing = {
     reuse_category: ReuseCategory;
     is_test: boolean;
     is_paused?: boolean;
+    is_boosted?: boolean; // Active boost, supplied by GET /api/listings
+    boosted_until?: string | null; // When the active boost expires
+    boosted_once?: boolean; // Permanent server-side one-boost lock
 };
 
 // Public fields for a community wanted post.
@@ -83,4 +86,18 @@ export type Settings = {
     notifyMessages: boolean;
     notifyRequests: boolean;
     notifyPickup: boolean;
+};
+
+// QR payment records returned by GET /api/transactions.
+// The backend must return Pending until payment is verified.
+export type BoostTransaction = {
+    id: string;
+    listingId: string;
+    amount: number;
+    currency: "MYR";
+    paymentMethod: "QR_CODE";
+    status: "Pending" | "Completed" | "Rejected";
+    paymentReference?: string;
+    createdAt: string;
+    boostedUntil?: string | null;
 };
