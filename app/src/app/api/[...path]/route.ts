@@ -32,6 +32,7 @@ interface StoredListing {
   is_paused: boolean;
   is_boosted: boolean;
   boosted_until: string | null;
+  boosted_once?: boolean;
   owner_uid?: string | null;
   owner_email: string;
   condition: string;
@@ -105,8 +106,10 @@ export interface BoostTransaction {
   amount: number;
   currency: "MYR";
   paymentMethod: "QR_CODE";
-  status: "Completed";
+  status: "Pending" | "Completed" | "Rejected";
+  paymentReference?: string;
   createdAt: string;
+  boostedUntil?: string | null;
 }
 
 type JsonObject = Record<string, unknown>;
@@ -136,7 +139,6 @@ const MAX_TRANSACTIONS_FETCH = 200;
 
 const MAX_PRICE_MYR = 10000;
 const BOOST_PRICE_MYR = Number(process.env.BOOST_PRICE_MYR || "5") || 5;
-const BOOST_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_PICKUP_FUTURE_MS = 365 * 24 * 60 * 60 * 1000;
 const PICKUP_PAST_TOLERANCE_MS = 5 * 60 * 1000;
 
@@ -884,6 +886,7 @@ function toPublicListing(
     is_paused: Boolean(listing.is_paused),
     is_boosted: activeBoost,
     boosted_until: activeBoost ? listing.boosted_until ?? null : null,
+    boosted_once: Boolean(listing.boosted_once || listing.is_boosted),
     owner: Boolean(
       viewerEmail && ownerEmail && ownerEmail.toLowerCase() === viewerEmail.toLowerCase()
     ),
@@ -3009,7 +3012,17 @@ async function handleRequest(
         .limit(MAX_TRANSACTIONS_FETCH)
         .get();
       const txList = snap.docs
-        .map((d) => ({ ...(d.data() as BoostTransaction), id: d.id }))
+        .map((d) => {
+          const { userEmail, ...publicTx } = {
+            ...(d.data() as BoostTransaction),
+            id: d.id,
+          };
+          void userEmail;
+          return {
+            ...publicTx,
+            boostedUntil: publicTx.boostedUntil ?? null,
+          };
+        })
         .sort((a, b) => {
           const tA = a.createdAt ? Date.parse(a.createdAt) || 0 : 0;
           const tB = b.createdAt ? Date.parse(b.createdAt) || 0 : 0;
@@ -3020,6 +3033,10 @@ async function handleRequest(
 
     if (method === "POST" && routePath === "/transactions/boost") {
       if (!session) return errorResponse(req, "Authentication required.", 401);
+      if (!session.verified || !isValidUmEmail(session.email)) {
+        return errorResponse(req, "Forbidden: Verified @siswa.um.edu.my email required.", 403);
+      }
+
       const parsedBody = await readJsonObject(req);
       if (!parsedBody.ok) return errorResponse(req, parsedBody.message, parsedBody.status);
       const body = parsedBody.data;
@@ -3031,6 +3048,23 @@ async function handleRequest(
       }
       if (!isValidFirestoreDocId(listingId)) {
         return errorResponse(req, "Listing not found.", 404);
+      }
+
+      if (body.paymentMethod !== undefined && body.paymentMethod !== "QR_CODE") {
+        return errorResponse(req, "Invalid payment method. Must be QR_CODE.", 400);
+      }
+
+      const refRes = parseSafeText(body.paymentReference, "Payment reference", {
+        maxLen: 120,
+        required: true,
+      });
+      if (!refRes.ok) return errorResponse(req, refRes.message, 400);
+      if (refRes.value.length < 4) {
+        return errorResponse(
+          req,
+          "Payment reference must be between 4 and 120 characters.",
+          400
+        );
       }
 
       const amountRes =
@@ -3047,19 +3081,32 @@ async function handleRequest(
       const txRef = adminDb.collection("transactions").doc(txId);
 
       const boostRecord = await adminDb.runTransaction(async (tx) => {
-        const lSnap = await tx.get(listingRef);
+        const [lSnap, existingBoostsSnap] = await Promise.all([
+          tx.get(listingRef),
+          tx.get(adminDb.collection("transactions").where("listingId", "==", listingId)),
+        ]);
+
         if (!lSnap.exists) throw new Error("NOT_FOUND");
         const listing = lSnap.data() as StoredListing;
         if (!isListingOwner(listing, session)) throw new Error("FORBIDDEN");
         if (listing.status !== "Available" || listing.is_paused) {
           throw new Error("CONFLICT_BOOST_UNAVAILABLE");
         }
-        if (isBoostActive(listing)) {
+        if (listing.boosted_once || listing.is_boosted) {
           throw new Error("ALREADY_BOOSTED");
         }
 
+        for (const docSnap of existingBoostsSnap.docs) {
+          const existingStatus = docSnap.data()?.status;
+          if (existingStatus === "Pending") {
+            throw new Error("BOOST_PENDING");
+          }
+          if (existingStatus === "Completed") {
+            throw new Error("ALREADY_BOOSTED");
+          }
+        }
+
         const nowIso = new Date().toISOString();
-        const boostedUntil = new Date(Date.now() + BOOST_DURATION_MS).toISOString();
         const record: BoostTransaction = {
           id: txId,
           listingId,
@@ -3067,16 +3114,20 @@ async function handleRequest(
           amount: amountRes.value,
           currency: "MYR",
           paymentMethod: "QR_CODE",
-          status: "Completed",
+          status: "Pending",
+          paymentReference: refRes.value,
           createdAt: nowIso,
+          boostedUntil: null,
         };
 
-        tx.update(listingRef, { is_boosted: true, boosted_until: boostedUntil });
+        // Leave listing unboosted until manually approved after verifying payment
         tx.set(txRef, record);
         return record;
       });
 
-      return withCors(req, NextResponse.json(boostRecord, { status: 201 }));
+      const { userEmail, ...publicRecord } = boostRecord;
+      void userEmail;
+      return withCors(req, NextResponse.json(publicRecord, { status: 201 }));
     }
 
     return errorResponse(req, `Endpoint ${method} ${routePath} not found`, 404);
@@ -3110,7 +3161,14 @@ async function handleRequest(
       return errorResponse(req, "This request has already been completed.", 409);
     }
     if (code === "ALREADY_BOOSTED") {
-      return errorResponse(req, "This listing already has an active boost.", 409);
+      return errorResponse(req, "This listing has already been boosted.", 409);
+    }
+    if (code === "BOOST_PENDING") {
+      return errorResponse(
+        req,
+        "This listing already has a boost payment awaiting review.",
+        409
+      );
     }
     if (code === "THREAD_LIMIT") {
       return errorResponse(req, "This conversation has reached the maximum message limit.", 409);
