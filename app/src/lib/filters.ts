@@ -3,6 +3,7 @@ export const CATEGORIES = ["All", "Books", "Tech", "Fashion", "Dorm"] as const;
 export type FilterState = {
     buying: boolean;
     donating: boolean;
+    exchanging: boolean;
     category: string;
     min: number;
     max: number;
@@ -16,6 +17,7 @@ export type FilterState = {
 export const defaultFilters: FilterState = {
     buying: true,
     donating: true,
+    exchanging: true,
     category: "All",
     min: 0,
     max: 100,

@@ -33,15 +33,16 @@ export default function Page() {
         setSearch(params.get("q") || "");
         if (params.get("type") === "donate") setKind("Donate");
         if (params.get("type") === "sell") setKind("Buy");
+        if (params.get("type") === "exchange") setKind("Exchange");
     }, []);
 
     const results = useMemo(() => {
         let items = available.filter(item => !item.is_paused && !paused.includes(item.id))
             .filter(item => `${item.title} ${item.description} ${item.seller} ${item.category}`.toLowerCase().includes(search.toLowerCase()))
             .filter(item => category === "All" || item.category === category)
-            .filter(item => kind === "All" || (kind === "Donate" ? item.type === "donate" : item.type === "sell"))
+            .filter(item => kind === "All" || (kind === "Buy" && item.type === "sell") || (kind === "Donate" && item.type === "donate") || (kind === "Exchange" && item.type === "exchange"))
+            .filter(item => (filters.buying && item.type === "sell") || (filters.donating && item.type === "donate") || (filters.exchanging && item.type === "exchange"))
             .filter(item => item.price >= filters.min && item.price <= filters.max)
-            .filter(item => (filters.buying && item.type === "sell") || (filters.donating && item.type === "donate"))
             .filter(item => filters.condition === "Any" || item.condition === filters.condition)
             .filter(item => filters.pickup === "Anywhere on UM campus" || item.location.toLowerCase().includes(filters.pickup.toLowerCase()));
         if (filters.sort === "Lowest price") items = [...items].sort((a, b) => a.price - b.price);
@@ -81,7 +82,7 @@ export default function Page() {
                 <label className="filter-label" htmlFor="explore-query">Search query</label>
                 <div className="filter-input"><Search size={15} /><input id="explore-query" placeholder="Campus essentials" value={search} onChange={e => setSearch(e.target.value)} />{search && <button type="button" aria-label="Clear search" onClick={() => setSearch("")}><X size={14} /></button>}</div>
                 <label className="filter-label">Listing type</label>
-                <div className="chip-row filter-type">{["All", "Buy", "Donate"].map(value => <Chip key={value} active={kind === value} onClick={() => setKind(value)}>{value}</Chip>)}</div>
+                <div className="chip-row filter-type">{["All", "Buy", "Donate", "Exchange"].map(value => <Chip key={value} active={kind === value} onClick={() => setKind(value)}>{value}</Chip>)}</div>
                 <label className="filter-label" htmlFor="max-price">Price range</label>
                 <div className="filter-price"><span>RM0 — RM{draft.max}</span><input id="max-price" type="range" min="0" max="500" step="5" value={draft.max} onChange={e => setDraft(value => ({ ...value, max: Number(e.target.value) }))} /></div>
                 <label className="filter-label" htmlFor="condition-filter">Condition</label>

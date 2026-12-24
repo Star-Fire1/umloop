@@ -40,8 +40,9 @@ export default function Page() {
             <div className="chip-row">
                 <Chip active={f.buying} onClick={() => change({ buying: !f.buying })}>{f.buying && <Check size={15} />} Buy</Chip>
                 <Chip active={f.donating} onClick={() => change({ donating: !f.donating })}>{f.donating && <Check size={15} />} Donate</Chip>
+                <Chip active={f.exchanging} onClick={() => change({ exchanging: !f.exchanging })}>{f.exchanging && <Check size={15} />} Exchange</Chip>
             </div>
-            <p>Include items for sale and free donations.</p>
+            <p>Include items for sale, free donations, and exchanges.</p>
         </div>
         <div className="filter-section">
             <h3>Category</h3>

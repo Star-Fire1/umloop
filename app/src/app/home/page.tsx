@@ -56,6 +56,7 @@ export default function Page() {
                         <span className="chip active">For you</span>
                         <Link href="/explore?type=sell" className="chip">Buy</Link>
                         <Link href="/explore?type=donate" className="chip">Donate</Link>
+                        <Link href="/explore?type=exchange" className="chip">Exchange</Link>
                         <Link href="/explore" className="chip">Near me</Link>
                     </div>
                     <small>{items.length ? `${position % items.length + 1}`.padStart(2, "0") : "00"} / {`${items.length}`.padStart(2, "0")} · Campus finds</small>
