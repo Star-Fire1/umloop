@@ -1270,13 +1270,21 @@ async function handleRequest(
         return errorResponse(req, "Please enter a valid 6-digit verification code.", 400);
       }
 
-      const nameRes = parseSafeText(body.name, "Name", { maxLen: 80 });
+      const nameRes = hasOwn(body, "name")
+        ? parseSafeText(body.name, "Name", { maxLen: 80, required: true })
+        : { ok: true as const, value: "" };
       if (!nameRes.ok) return errorResponse(req, nameRes.message, 400);
-      const facultyRes = parseSafeText(body.faculty, "Faculty", { maxLen: 100 });
+      const facultyRes = hasOwn(body, "faculty")
+        ? parseSafeText(body.faculty, "Faculty", { maxLen: 100, required: true })
+        : { ok: true as const, value: "" };
       if (!facultyRes.ok) return errorResponse(req, facultyRes.message, 400);
-      const yearRes = parseSafeText(body.year, "Year", { maxLen: 30 });
+      const yearRes = hasOwn(body, "year")
+        ? parseStudyYear(body.year, { required: true })
+        : { ok: true as const, value: "" };
       if (!yearRes.ok) return errorResponse(req, yearRes.message, 400);
-      const pickupRes = parseSafeText(body.pickup, "Pickup location", { maxLen: 120 });
+      const pickupRes = hasOwn(body, "pickup")
+        ? parseSafeText(body.pickup, "Pickup location", { maxLen: 120, required: true })
+        : { ok: true as const, value: "" };
       if (!pickupRes.ok) return errorResponse(req, pickupRes.message, 400);
 
       const expectedHash = hashOtpCode(email, code);
@@ -1413,30 +1421,26 @@ async function handleRequest(
         if (!parsedBody.ok) return errorResponse(req, parsedBody.message, parsedBody.status);
         const body = parsedBody.data;
 
-        const nameRes =
-          body.name !== undefined
-            ? parseSafeText(body.name, "Name", { maxLen: 80, required: true })
-            : { ok: true as const, value: session.name };
+        const nameRes = hasOwn(body, "name")
+          ? parseSafeText(body.name, "Name", { maxLen: 80, required: true })
+          : { ok: true as const, value: session.name };
         if (!nameRes.ok) return errorResponse(req, nameRes.message, 400);
 
-        const facultyRes =
-          body.faculty !== undefined
-            ? parseSafeText(body.faculty, "Faculty", { maxLen: 100 })
-            : { ok: true as const, value: session.faculty };
+        const facultyRes = hasOwn(body, "faculty")
+          ? parseSafeText(body.faculty, "Faculty", { maxLen: 100, required: true })
+          : { ok: true as const, value: session.faculty };
         if (!facultyRes.ok) return errorResponse(req, facultyRes.message, 400);
 
-        const yearRes =
-          body.year !== undefined
-            ? parseSafeText(body.year, "Year", { maxLen: 30 })
-            : { ok: true as const, value: session.year };
+        const yearRes = hasOwn(body, "year")
+          ? parseStudyYear(body.year, { required: true })
+          : { ok: true as const, value: session.year };
         if (!yearRes.ok) return errorResponse(req, yearRes.message, 400);
 
-        const pickupRes =
-          body.pickup !== undefined
-            ? parseSafeText(body.pickup, "Pickup location", { maxLen: 120 })
-            : { ok: true as const, value: session.pickup };
+        const pickupRes = hasOwn(body, "pickup")
+          ? parseSafeText(body.pickup, "Pickup location", { maxLen: 120, required: true })
+          : { ok: true as const, value: session.pickup };
         if (!pickupRes.ok) return errorResponse(req, pickupRes.message, 400);
-
+          
         const updated: Profile = {
           ...session,
           name: nameRes.value,
@@ -1596,7 +1600,11 @@ async function handleRequest(
       const categoryFilter = sp.get("category")?.trim() || "";
       const typeFilter = sp.get("type")?.trim() || "";
       const searchFilter = sp.get("q")?.trim().toLowerCase() || "";
-      const { limit, offset } = parsePaginationParams(sp, MAX_LISTINGS_FETCH);
+      const { limit, offset } = parsePaginationParams(
+        sp,
+        MAX_LISTINGS_PAGE_LIMIT,
+        DEFAULT_LISTINGS_PAGE_LIMIT
+      );
 
       const nowMs = Date.now();
       const items: Array<Partial<StoredListing> & { id: string }> = [];
@@ -1631,7 +1639,7 @@ async function handleRequest(
 
       const pageItems = items.slice(offset, offset + limit);
       const res = NextResponse.json(
-        pageItems.map((item) => toPublicListing(item, viewerEmail)),
+        pageItems.map((item) => toPublicListing(item, viewerEmail, { feedMode: true })),
         { status: 200 }
       );
       res.headers.set("X-Total-Count", String(items.length));
@@ -1808,6 +1816,9 @@ async function handleRequest(
       }
 
       const id = crypto.randomUUID();
+        const nextIsTest =
+          Boolean(existing.is_test) ||
+          resolveIsTestFlag(body.is_test, session.email, existing.owner_email);
       const newListing: StoredListing = {
         id,
         title: titleRes.value,
@@ -2097,13 +2108,17 @@ async function handleRequest(
           tx.get(adminDb.collection("requests").where("listing_id", "==", listingId)),
         ]);
 
+        const nowIso = new Date().toISOString();
+        const nextIsTest = Boolean(listing.is_test) || isTestAccountEmail(session.email);
         listing.status = "Removed";
         listing.is_boosted = false;
         listing.boosted_until = null;
+        listing.is_test = nextIsTest;
         tx.update(listingRef, {
           status: "Removed",
           is_boosted: false,
           boosted_until: null,
+          is_test: nextIsTest,
         });
 
         const seen = new Set<string>();
@@ -2112,7 +2127,16 @@ async function handleRequest(
           seen.add(rDoc.id);
           const rData = rDoc.data();
           if (rData.request_status === "Pending" || rData.request_status === "Accepted") {
-            tx.update(rDoc.ref, { request_status: "Cancelled" });
+            tx.update(rDoc.ref, {
+              request_status: "Cancelled",
+              cancelled_at: nowIso,
+              cancelled_by_uid: session.uid || null,
+              cancelled_by_role: "owner",
+              is_test:
+                Boolean(rData.is_test) ||
+                nextIsTest ||
+                isTestAccountEmail(String(rData.requester_email || "")),
+            });
             const requester = String(rData.requester_email || "").toLowerCase();
             if (requester) {
               const lockId = `${listingId}_${requester}`;
@@ -2170,15 +2194,28 @@ async function handleRequest(
           ),
         ]);
 
+        const nowIso = new Date().toISOString();
+        const nextIsTest = Boolean(listing.is_test) || isTestAccountEmail(session.email);
         listing.status = "Available";
-        tx.update(listingRef, { status: "Available" });
+        listing.is_test = nextIsTest;
+        tx.update(listingRef, { status: "Available", is_test: nextIsTest });
 
         const seen = new Set<string>();
         for (const rDoc of [...reqSnaps1.docs, ...reqSnaps2.docs]) {
           if (seen.has(rDoc.id)) continue;
           seen.add(rDoc.id);
-          tx.update(rDoc.ref, { request_status: "Cancelled" });
-          const requester = String(rDoc.data().requester_email || "").toLowerCase();
+          const rData = rDoc.data();
+          tx.update(rDoc.ref, {
+            request_status: "Cancelled",
+            cancelled_at: nowIso,
+            cancelled_by_uid: session.uid || null,
+            cancelled_by_role: "owner",
+            is_test:
+              Boolean(rData.is_test) ||
+              nextIsTest ||
+              isTestAccountEmail(String(rData.requester_email || "")),
+          });
+          const requester = String(rData.requester_email || "").toLowerCase();
           if (requester) {
             const lockId = `${listingId}_${requester}`;
             if (isValidFirestoreDocId(lockId)) {
@@ -2350,7 +2387,8 @@ async function handleRequest(
           location: locationRes.value || String(listing.location || "Central Library"),
           request_status: "Pending",
           is_test:
-            Boolean(listing.is_test) || resolveIsTestFlag(body.is_test, session.email),
+            Boolean(listing.is_test) ||
+            resolveIsTestFlag(body.is_test, ownerEmail, callerEmail),
           confirmed_by_requester: false,
           confirmed_by_owner: false,
           created_at: nowIso,
@@ -2437,10 +2475,33 @@ async function handleRequest(
             throw new Error("CONFLICT");
           }
 
+          const nowIso = new Date().toISOString();
+          const effectiveIsTest = Boolean(
+            reqData.is_test ||
+              listingData.is_test ||
+              isTestAccountEmail(listingData.owner_email) ||
+              isTestAccountEmail(reqData.owner_email) ||
+              isTestAccountEmail(reqData.requester_email) ||
+              isTestAccountEmail(session.email)
+          );
           reqData.request_status = "Accepted";
+          reqData.is_test = effectiveIsTest;
+          reqData.accepted_at = nowIso;
+          reqData.accepted_by_uid = session.uid || null;
+          reqData.accepted_by_role = "owner";
           listingData.status = "Reserved";
-          tx.update(reqRef, { request_status: "Accepted" });
-          tx.update(listingRef, { status: "Reserved" });
+          listingData.is_test = Boolean(listingData.is_test) || effectiveIsTest;
+          tx.update(reqRef, {
+            request_status: "Accepted",
+            is_test: effectiveIsTest,
+            accepted_at: nowIso,
+            accepted_by_uid: session.uid || null,
+            accepted_by_role: "owner",
+          });
+          tx.update(listingRef, {
+            status: "Reserved",
+            is_test: listingData.is_test,
+          });
 
           return {
             listing: toPublicListing(listingData, session.email),
@@ -2468,8 +2529,27 @@ async function handleRequest(
           if (!isListingOwner(listingData, session)) throw new Error("FORBIDDEN");
           if (reqData.request_status !== "Pending") throw new Error("CONFLICT_NOT_PENDING");
 
+          const nowIso = new Date().toISOString();
+          const effectiveIsTest = Boolean(
+            reqData.is_test ||
+              listingData.is_test ||
+              isTestAccountEmail(listingData.owner_email) ||
+              isTestAccountEmail(reqData.owner_email) ||
+              isTestAccountEmail(reqData.requester_email) ||
+              isTestAccountEmail(session.email)
+          );
           reqData.request_status = "Rejected";
-          tx.update(reqRef, { request_status: "Rejected" });
+          reqData.is_test = effectiveIsTest;
+          reqData.rejected_at = nowIso;
+          reqData.rejected_by_uid = session.uid || null;
+          reqData.rejected_by_role = "owner";
+          tx.update(reqRef, {
+            request_status: "Rejected",
+            is_test: effectiveIsTest,
+            rejected_at: nowIso,
+            rejected_by_uid: session.uid || null,
+            rejected_by_role: "owner",
+          });
           if (reqData.requester_email) {
             const lockId = `${targetListingId}_${reqData.requester_email.toLowerCase()}`;
             if (isValidFirestoreDocId(lockId)) {
@@ -2514,9 +2594,29 @@ async function handleRequest(
             throw new Error("CONFLICT_INVALID_CANCEL");
           }
 
+          const nowIso = new Date().toISOString();
+          const actorRole: "owner" | "requester" = isOwner ? "owner" : "requester";
+          const effectiveIsTest = Boolean(
+            reqData.is_test ||
+              listingData.is_test ||
+              isTestAccountEmail(listingData.owner_email) ||
+              isTestAccountEmail(reqData.owner_email) ||
+              isTestAccountEmail(reqData.requester_email) ||
+              isTestAccountEmail(session.email)
+          );
           const wasAccepted = reqData.request_status === "Accepted";
           reqData.request_status = "Cancelled";
-          tx.update(reqRef, { request_status: "Cancelled" });
+          reqData.is_test = effectiveIsTest;
+          reqData.cancelled_at = nowIso;
+          reqData.cancelled_by_uid = session.uid || null;
+          reqData.cancelled_by_role = actorRole;
+          tx.update(reqRef, {
+            request_status: "Cancelled",
+            is_test: effectiveIsTest,
+            cancelled_at: nowIso,
+            cancelled_by_uid: session.uid || null,
+            cancelled_by_role: actorRole,
+          });
 
           if (reqData.requester_email) {
             const lockId = `${targetListingId}_${reqData.requester_email.toLowerCase()}`;
@@ -2531,7 +2631,11 @@ async function handleRequest(
 
           if (wasAccepted && listingData.status === "Reserved") {
             listingData.status = "Available";
-            tx.update(listingRef, { status: "Available" });
+            listingData.is_test = Boolean(listingData.is_test) || effectiveIsTest;
+            tx.update(listingRef, {
+              status: "Available",
+              is_test: listingData.is_test,
+            });
           }
 
           return {
@@ -2591,29 +2695,90 @@ async function handleRequest(
             throw new Error("FORBIDDEN");
           }
 
-          if (isOwner) reqData.confirmed_by_owner = true;
-          if (isBuyer) reqData.confirmed_by_requester = true;
+const nowIso = new Date().toISOString();
+          const actorRole: "owner" | "requester" = isOwner ? "owner" : "requester";
+          const finalIsTest = Boolean(
+            reqData.is_test ||
+              listingData.is_test ||
+              isTestAccountEmail(listingData.owner_email) ||
+              isTestAccountEmail(reqData.owner_email) ||
+              isTestAccountEmail(reqData.requester_email) ||
+              isTestAccountEmail(session.email)
+          );
+          const shouldCountReal = reqData.is_test === false && !finalIsTest;
 
-          const shouldComplete =
-            action === "confirm-receipt"
-              ? isBuyer
-              : Boolean(reqData.confirmed_by_owner && reqData.confirmed_by_requester);
+          reqData.is_test = finalIsTest;
+          if (finalIsTest) listingData.is_test = true;
+
+          if (isOwner && !reqData.confirmed_by_owner) {
+            reqData.confirmed_by_owner = true;
+            reqData.owner_confirmed_at = nowIso;
+            reqData.owner_confirmed_by_uid = session.uid || null;
+          }
+          if (isBuyer && !reqData.confirmed_by_requester) {
+            reqData.confirmed_by_requester = true;
+            reqData.requester_confirmed_at = nowIso;
+            reqData.requester_confirmed_by_uid = session.uid || null;
+          }
+
+          // BUG-66: Both legacy confirm-receipt and confirm-handover require two-sided confirmation
+          const shouldComplete = Boolean(
+            reqData.confirmed_by_owner && reqData.confirmed_by_requester
+          );
 
           if (shouldComplete) {
             reqData.request_status = "Completed";
+            reqData.completed_at = nowIso;
+            reqData.completed_by_uid = session.uid || null;
+            reqData.completed_by_role = actorRole;
             listingData.status = "Completed";
 
+            const categoryKey: StoredListing["reuse_category"] = isAllowedReuseCategory(
+              listingData.reuse_category
+            )
+              ? listingData.reuse_category
+              : isAllowedReuseCategory(listingData.category)
+              ? listingData.category
+              : "Exchange";
+
             tx.update(reqRef, {
+              is_test: finalIsTest,
               confirmed_by_owner: Boolean(reqData.confirmed_by_owner),
-              confirmed_by_requester: true,
+              confirmed_by_requester: Boolean(reqData.confirmed_by_requester),
+              owner_confirmed_at: reqData.owner_confirmed_at ?? null,
+              owner_confirmed_by_uid: reqData.owner_confirmed_by_uid ?? null,
+              requester_confirmed_at: reqData.requester_confirmed_at ?? null,
+              requester_confirmed_by_uid: reqData.requester_confirmed_by_uid ?? null,
               request_status: "Completed",
-              completed_by_uid: session.uid || reqData.requester_uid || null,
-              completed_at: FieldValue.serverTimestamp(),
+              completed_by_uid: session.uid || null,
+              completed_by_role: actorRole,
+              completed_at: nowIso,
             });
 
             tx.update(listingRef, {
               status: "Completed",
-              completed_at: FieldValue.serverTimestamp(),
+              is_test: Boolean(listingData.is_test) || finalIsTest,
+              completed_at: nowIso,
+            });
+
+            // D1: Write anonymized handover sustainability record atomically (no names/emails)
+            tx.set(adminDb.collection("handovers").doc(reqId), {
+              request_id: reqId,
+              listing_id: targetListingId,
+              reuse_category: categoryKey,
+              category: isAllowedCategory(listingData.category)
+                ? listingData.category
+                : "Books",
+              type: isAllowedListingType(listingData.type) ? listingData.type : "sell",
+              is_test: finalIsTest,
+              counted_in_reuse: shouldCountReal && categoryKey !== "Recyclable",
+              created_at: toIsoOrNull(reqData.created_at),
+              accepted_at: toIsoOrNull(reqData.accepted_at),
+              owner_confirmed_at: toIsoOrNull(reqData.owner_confirmed_at),
+              requester_confirmed_at: toIsoOrNull(reqData.requester_confirmed_at),
+              completed_at: nowIso,
+              completed_by_uid: session.uid || null,
+              completed_by_role: actorRole,
             });
 
             if (reqData.requester_email) {
@@ -2627,16 +2792,8 @@ async function handleRequest(
               }
             }
 
-            // BUG-63: Exclude test data and keep Recyclable out of reuseCount
-            if (reqData.is_test === false && listingData.is_test !== true) {
-              const categoryKey: StoredListing["reuse_category"] = isAllowedReuseCategory(
-                listingData.reuse_category
-              )
-                ? listingData.reuse_category
-                : isAllowedReuseCategory(listingData.category)
-                ? listingData.category
-                : "Exchange";
-
+            // BUG-63 / D3 & D6: Exclude test handovers and keep Recyclable out of reuseCount
+            if (shouldCountReal) {
               if (categoryKey === "Recyclable") {
                 if (!statsSnap.exists) {
                   tx.set(statsRef, {
@@ -2670,9 +2827,17 @@ async function handleRequest(
             }
           } else {
             tx.update(reqRef, {
+              is_test: finalIsTest,
               confirmed_by_owner: Boolean(reqData.confirmed_by_owner),
               confirmed_by_requester: Boolean(reqData.confirmed_by_requester),
+              owner_confirmed_at: reqData.owner_confirmed_at ?? null,
+              owner_confirmed_by_uid: reqData.owner_confirmed_by_uid ?? null,
+              requester_confirmed_at: reqData.requester_confirmed_at ?? null,
+              requester_confirmed_by_uid: reqData.requester_confirmed_by_uid ?? null,
             });
+            if (finalIsTest && listingData.is_test !== true) {
+              tx.update(listingRef, { is_test: true });
+            }
           }
 
           return {
@@ -3147,11 +3312,7 @@ async function handleRequest(
         .limit(MAX_TRANSACTIONS_FETCH)
         .get();
       const txList = snap.docs
-        .map((d) => {
-          const { userEmail, ...publicTx } = {
-            ...(d.data() as BoostTransaction),
-            id: d.id,
-          };
+        .map((d) => toPublicTransaction({ ...(d.data() as BoostTransaction), id: d.id }))
           void userEmail;
           return {
             ...publicTx,
@@ -3166,105 +3327,130 @@ async function handleRequest(
       return withCors(req, NextResponse.json(txList, { status: 200 }));
     }
 
-    if (method === "POST" && routePath === "/transactions/boost") {
+    if (method === "GET" && routePath === "/transactions/pending") {
       if (!session) return errorResponse(req, "Authentication required.", 401);
-      if (!session.verified || !isValidUmEmail(session.email)) {
-        return errorResponse(req, "Forbidden: Verified @siswa.um.edu.my email required.", 403);
+      if (
+        !session.verified ||
+        !isValidUmEmail(session.email) ||
+        !isAdminEmail(session.email)
+      ) {
+        return errorResponse(req, "Forbidden: Admin access required.", 403);
       }
 
-      const parsedBody = await readJsonObject(req);
-      if (!parsedBody.ok) return errorResponse(req, parsedBody.message, parsedBody.status);
-      const body = parsedBody.data;
-
-      const rawListingId = body.listingId ?? body.listing_id;
-      const listingId = typeof rawListingId === "string" ? rawListingId.trim() : "";
-      if (!listingId) {
-        return errorResponse(req, "Valid listingId is required.", 400);
-      }
-      if (!isValidFirestoreDocId(listingId)) {
-        return errorResponse(req, "Listing not found.", 404);
-      }
-
-      if (body.paymentMethod !== undefined && body.paymentMethod !== "QR_CODE") {
-        return errorResponse(req, "Invalid payment method. Must be QR_CODE.", 400);
-      }
-
-      const refRes = parseSafeText(body.paymentReference, "Payment reference", {
-        maxLen: 120,
-        required: true,
-      });
-      if (!refRes.ok) return errorResponse(req, refRes.message, 400);
-      if (refRes.value.length < 4) {
-        return errorResponse(
-          req,
-          "Payment reference must be between 4 and 120 characters.",
-          400
-        );
-      }
-
-      const amountRes =
-        body.amount === undefined || body.amount === null
-          ? { ok: true as const, value: BOOST_PRICE_MYR }
-          : parseMoney(body.amount, "Boost amount", {
-              min: BOOST_PRICE_MYR,
-              max: BOOST_PRICE_MYR,
-            });
-      if (!amountRes.ok) return errorResponse(req, amountRes.message, 400);
-
-      const txId = crypto.randomUUID();
-      const listingRef = adminDb.collection("listings").doc(listingId);
-      const txRef = adminDb.collection("transactions").doc(txId);
-
-      const boostRecord = await adminDb.runTransaction(async (tx) => {
-        const [lSnap, existingBoostsSnap] = await Promise.all([
-          tx.get(listingRef),
-          tx.get(adminDb.collection("transactions").where("listingId", "==", listingId)),
-        ]);
-
-        if (!lSnap.exists) throw new Error("NOT_FOUND");
-        const listing = lSnap.data() as StoredListing;
-        if (!isListingOwner(listing, session)) throw new Error("FORBIDDEN");
-        if (listing.status !== "Available" || listing.is_paused) {
-          throw new Error("CONFLICT_BOOST_UNAVAILABLE");
-        }
-        if (listing.boosted_once || listing.is_boosted) {
-          throw new Error("ALREADY_BOOSTED");
-        }
-
-        for (const docSnap of existingBoostsSnap.docs) {
-          const existingStatus = docSnap.data()?.status;
-          if (existingStatus === "Pending") {
-            throw new Error("BOOST_PENDING");
-          }
-          if (existingStatus === "Completed") {
-            throw new Error("ALREADY_BOOSTED");
-          }
-        }
-
-        const nowIso = new Date().toISOString();
-        const record: BoostTransaction = {
-          id: txId,
-          listingId,
-          userEmail: session.email.toLowerCase(),
-          amount: amountRes.value,
-          currency: "MYR",
-          paymentMethod: "QR_CODE",
-          status: "Pending",
-          paymentReference: refRes.value,
-          createdAt: nowIso,
-          boostedUntil: null,
-        };
-
-        // Leave listing unboosted until manually approved after verifying payment
-        tx.set(txRef, record);
-        return record;
-      });
-
-      const { userEmail, ...publicRecord } = boostRecord;
-      void userEmail;
-      return withCors(req, NextResponse.json(publicRecord, { status: 201 }));
+      const snap = await adminDb
+        .collection("transactions")
+        .where("status", "==", "Pending")
+        .limit(MAX_TRANSACTIONS_FETCH)
+        .get();
+      const pendingList = snap.docs
+        .map((d) => toPublicTransaction({ ...(d.data() as BoostTransaction), id: d.id }))
+        .sort((a, b) => {
+          const tA = a.createdAt ? Date.parse(a.createdAt) || 0 : 0;
+          const tB = b.createdAt ? Date.parse(b.createdAt) || 0 : 0;
+          return tB - tA;
+        });
+      return withCors(req, NextResponse.json(pendingList, { status: 200 }));
     }
 
+    if (
+      method === "POST" &&
+      segments.length === 3 &&
+      segments[0] === "transactions" &&
+      (segments[2] === "approve" || segments[2] === "reject")
+    ) {
+      if (!session) return errorResponse(req, "Authentication required.", 401);
+      if (
+        !session.verified ||
+        !isValidUmEmail(session.email) ||
+        !isAdminEmail(session.email)
+      ) {
+        return errorResponse(req, "Forbidden: Admin access required.", 403);
+      }
+
+      const txId = decodePathId(segments[1]);
+      if (!txId) return errorResponse(req, "Requested resource not found.", 404);
+      const txAction = segments[2];
+
+      let rejectReason = "";
+      if (txAction === "reject") {
+        const parsedBody = await readJsonObject(req);
+        if (!parsedBody.ok) return errorResponse(req, parsedBody.message, parsedBody.status);
+        const reasonRes = parseSafeText(parsedBody.data.reason, "Reject reason", {
+          maxLen: 240,
+        });
+        if (!reasonRes.ok) return errorResponse(req, reasonRes.message, 400);
+        rejectReason = reasonRes.value;
+      }
+
+      const txRef = adminDb.collection("transactions").doc(txId);
+      const updatedTx = await adminDb.runTransaction(async (tx) => {
+        const txSnap = await tx.get(txRef);
+        if (!txSnap.exists) throw new Error("NOT_FOUND");
+        const txData = { ...(txSnap.data() as BoostTransaction), id: txSnap.id };
+        if (txData.status !== "Pending") throw new Error("CONFLICT_TX_NOT_PENDING");
+
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        const reviewerEmail = session.email.toLowerCase();
+
+        if (txAction === "approve") {
+          if (!isValidFirestoreDocId(txData.listingId)) throw new Error("NOT_FOUND");
+          const listingRef = adminDb.collection("listings").doc(txData.listingId);
+          const lSnap = await tx.get(listingRef);
+          if (!lSnap.exists) throw new Error("NOT_FOUND");
+          const listing = lSnap.data() as StoredListing;
+          if (listing.status !== "Available" || listing.is_paused) {
+            throw new Error("CONFLICT_BOOST_UNAVAILABLE");
+          }
+          if (listing.boosted_once || listing.is_boosted) {
+            throw new Error("ALREADY_BOOSTED");
+          }
+
+          const boostedUntil = new Date(nowMs + BOOST_DURATION_MS).toISOString();
+          tx.update(txRef, {
+            status: "Completed",
+            boostedUntil,
+            reviewedBy: reviewerEmail,
+            reviewedAt: nowIso,
+            rejectReason: null,
+          });
+          tx.update(listingRef, {
+            is_boosted: true,
+            boosted_until: boostedUntil,
+            boosted_once: true,
+          });
+
+          return {
+            ...txData,
+            status: "Completed" as const,
+            boostedUntil,
+            reviewedBy: reviewerEmail,
+            reviewedAt: nowIso,
+            rejectReason: null,
+          };
+        }
+
+        tx.update(txRef, {
+          status: "Rejected",
+          boostedUntil: null,
+          reviewedBy: reviewerEmail,
+          reviewedAt: nowIso,
+          rejectReason: rejectReason || null,
+        });
+
+        return {
+          ...txData,
+          status: "Rejected" as const,
+          boostedUntil: null,
+          reviewedBy: reviewerEmail,
+          reviewedAt: nowIso,
+          rejectReason: rejectReason || null,
+        };
+      });
+
+      return withCors(req, NextResponse.json(toPublicTransaction(updatedTx), { status: 200 }));
+    }
+    
     return errorResponse(req, `Endpoint ${method} ${routePath} not found`, 404);
   } catch (err: unknown) {
     const code = err instanceof Error ? err.message : "INTERNAL_ERROR";
@@ -3304,6 +3490,9 @@ async function handleRequest(
         "This listing already has a boost payment awaiting review.",
         409
       );
+    }
+    if (code === "CONFLICT_TX_NOT_PENDING") {
+      return errorResponse(req, "Only pending boost transactions can be reviewed.", 409);
     }
     if (code === "THREAD_LIMIT") {
       return errorResponse(req, "This conversation has reached the maximum message limit.", 409);
