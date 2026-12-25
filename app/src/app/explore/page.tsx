@@ -13,6 +13,7 @@ import { ItemCard } from "@/components/listings/ItemCard";
 import { Shell } from "@/components/layout/Shell";
 import { CATEGORIES, defaultFilters, filterKey, loadFilters, type FilterState } from "@/lib/filters";
 import { money } from "@/lib/data";
+import { Field } from "@/components/ui/Field";
 
 // Search and filter only listings that can still receive requests.
 export default function Page() {
@@ -86,8 +87,46 @@ export default function Page() {
                 <div className="filter-input"><Search size={15} /><input id="explore-query" placeholder="Campus essentials" value={search} onChange={e => setSearch(e.target.value)} />{search && <button type="button" aria-label="Clear search" onClick={() => setSearch("")}><X size={14} /></button>}</div>
                 <label className="filter-label">Listing type</label>
                 <div className="chip-row filter-type">{["All", "Buy", "Donate", "Exchange"].map(value => <Chip key={value} active={kind === value} onClick={() => setKind(value)}>{value}</Chip>)}</div>
-                <label className="filter-label" htmlFor="max-price">Price range</label>
-                <div className="filter-price"><span>RM0 — RM{draft.max}</span><input id="max-price" type="range" min="0" max="500" step="5" value={draft.max} onChange={e => setDraft(value => ({ ...value, max: Number(e.target.value) }))} /></div>
+                <label className="filter-label">Price range (RM)</label>
+                <div className="filter-minmax">
+                    <Field label="Minimum">
+                        <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            placeholder="0"
+                            value={draft.min}
+                            onChange={e =>
+                                setDraft(previous => ({
+                                    ...previous,
+                                    min: Math.max(0, Number(e.target.value))
+                                }))
+                            }
+                        />
+                    </Field>
+
+                    <Field label="Maximum">
+                        <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            placeholder="9999"
+                            value={draft.max}
+                            onChange={e =>
+                                setDraft(previous => ({
+                                    ...previous,
+                                    max: Math.max(0, Number(e.target.value))
+                                }))
+                            }
+                        />
+                    </Field>
+                </div>
+
+                {draft.min > draft.max && (
+                    <p role="alert" className="aside-muted">
+                        Minimum price cannot exceed maximum price.
+                    </p>
+                )}
                 <label className="filter-label" htmlFor="condition-filter">Condition</label>
                 <select id="condition-filter" value={draft.condition} onChange={e => setDraft(value => ({ ...value, condition: e.target.value }))}>
                     <option value="Any">Any condition</option><option value="Like new">Like new</option><option value="Good">Good condition</option><option value="Gently used">Gently used</option>

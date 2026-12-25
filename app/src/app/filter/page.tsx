@@ -27,7 +27,7 @@ export default function Page() {
         action={<button className="header-round" onClick={() => router.push('/explore')} aria-label="Close">
             <X size={22} />
         </button>}
-        fixedAction={<PrimaryButton onClick={apply}>Show matching finds <SlidersHorizontal size={18} /></PrimaryButton>}
+        fixedAction={<PrimaryButton onClick={apply} disabled={f.min > f.max}>Show matching finds <SlidersHorizontal size={18} /></PrimaryButton>}
     >
         {/* Clear resets all choices to the default filters. */}
         <div className="filter-top">
@@ -71,17 +71,6 @@ export default function Page() {
                         onChange={e => change({ max: Math.max(0, Number(e.target.value)) })}
                     />
                 </Field>
-            </div>
-            {/* Keep the slider tied to the maximum price. */}
-            <div className="range-stack">
-                <input
-                    type="range"
-                    min="0"
-                    max="200"
-                    value={f.max}
-                    onChange={e => change({ max: Number(e.target.value) })}
-                    aria-label="Maximum price"
-                />
             </div>
         </div>
         <div className="filter-section">

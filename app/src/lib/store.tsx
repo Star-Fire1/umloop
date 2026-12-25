@@ -41,6 +41,9 @@ type MarketStore = MarketState & {
     readThread: (threadId: string) => void;
     addRequest: (request: PickupRequest) => Promise<PickupRequest | null>;
     completeRequest: (id: string) => Promise<boolean>;
+    acceptRequest: (id: string) => Promise<boolean>;
+    rejectRequest: (id: string) => Promise<boolean>;
+    cancelRequest: (id: string) => Promise<boolean>;
 };
 
 const sampleProfile: Profile = {
@@ -427,6 +430,110 @@ export function MarketProvider({ children }: { children: ReactNode }) {
         } catch (error) { fail(error); return null; }
     };
 
+    const changeRequest = async (
+        id: string,
+        action: "accept" | "reject" | "cancel"
+    ): Promise<boolean> => {
+        const request = state.requests.find(r => r.id === id);
+        const listing = state.listings.find(l => l.id === request?.listingId);
+
+        if (!request || !listing) {
+            setToast("Request or listing not found.");
+            return false;
+        }
+
+        const isOwner = request.is_owner ?? Boolean(listing.owner);
+        const isRequester = request.is_requester ??
+            (request.requester_email === state.profile.email);
+
+        if (action !== "cancel" && !isOwner) {
+            setToast("Only the listing owner can perform this action.");
+            return false;
+        }
+
+        if (action === "cancel" && !isOwner && !isRequester) {
+            setToast("You cannot cancel this request.");
+            return false;
+        }
+
+        try {
+            let nextRequest: PickupRequest;
+            let nextListing: Listing = listing;
+
+            if (useApi) {
+                if (action === "accept") {
+                    const result = await marketplaceApi.acceptRequest(id);
+                    nextRequest = result.request;
+                    nextListing = result.listing;
+                } else if (action === "reject") {
+                    nextRequest = await marketplaceApi.rejectRequest(id);
+                } else {
+                    const result = await marketplaceApi.cancelRequest(id);
+                    nextRequest = result.request;
+                    nextListing = result.listing;
+                }
+            } else {
+                if (
+                    action === "accept" &&
+                    (request.request_status !== "Pending" ||
+                    listing.status !== "Available" ||
+                    listing.is_paused)
+                ) {
+                    throw new Error("This request cannot be accepted.");
+                }
+
+                if (
+                    action === "reject" &&
+                    request.request_status !== "Pending"
+                ) {
+                    throw new Error("Only pending requests can be rejected.");
+                }
+
+                if (
+                    action === "cancel" &&
+                    !["Pending", "Accepted"].includes(request.request_status)
+                ) {
+                    throw new Error("This request cannot be cancelled.");
+                }
+
+                nextRequest = {
+                    ...request,
+                    request_status:
+                        action === "accept" ? "Accepted" :
+                        action === "reject" ? "Rejected" : "Cancelled"
+                };
+
+                nextListing = {
+                    ...listing,
+                    status:
+                        action === "accept" ? "Reserved" :
+                        action === "cancel" && listing.status === "Reserved"
+                            ? "Available"
+                            : listing.status
+                };
+            }
+
+            setState(previous => ({
+                ...previous,
+                requests: previous.requests.map(r =>
+                    r.id === id ? nextRequest : r
+                ),
+                listings: previous.listings.map(l =>
+                    l.id === listing.id ? nextListing : l
+                )
+            }));
+
+            return true;
+        } catch (error) {
+            fail(error);
+            return false;
+        }
+    };
+
+    const acceptRequest = (id: string) => changeRequest(id, "accept");
+    const rejectRequest = (id: string) => changeRequest(id, "reject");
+    const cancelRequest = (id: string) => changeRequest(id, "cancel");
+
     // A confirmation may leave the request accepted until the other student confirms.
     const completeRequest = async (id: string) => {
         const request = state.requests.find(item => item.id === id);
@@ -470,7 +577,10 @@ export function MarketProvider({ children }: { children: ReactNode }) {
         sendMessage,
         readThread,
         addRequest,
-        completeRequest
+        completeRequest,
+        acceptRequest,
+        rejectRequest,
+        cancelRequest,
     }}>
         {children}
     </MarketContext.Provider>;

@@ -20,14 +20,14 @@ export const defaultFilters: FilterState = {
     exchanging: true,
     category: "All",
     min: 0,
-    max: 100,
+    max: 9999, // change to dynamic pricing later so it depends on the most expensive item
     condition: "Any",
     pickup: "Anywhere on UM campus",
     sort: "Best match",
     priority: true
 };
 
-export const filterKey = "umloop-search-filters";
+export const filterKey = "umloop-search-filters-v2";
 
 // Keep filter choices while moving between Explore and Filter.
 export function loadFilters(): FilterState {
