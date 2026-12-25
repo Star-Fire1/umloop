@@ -3313,12 +3313,6 @@ const nowIso = new Date().toISOString();
         .get();
       const txList = snap.docs
         .map((d) => toPublicTransaction({ ...(d.data() as BoostTransaction), id: d.id }))
-          void userEmail;
-          return {
-            ...publicTx,
-            boostedUntil: publicTx.boostedUntil ?? null,
-          };
-        })
         .sort((a, b) => {
           const tA = a.createdAt ? Date.parse(a.createdAt) || 0 : 0;
           const tB = b.createdAt ? Date.parse(b.createdAt) || 0 : 0;
