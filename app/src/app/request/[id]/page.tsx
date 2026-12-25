@@ -45,10 +45,7 @@ export default function Page() {
                     title="Request not found"
                     subtitle="View your requests in My activity."
                     action={
-                        <Link
-                            href="/activity"
-                            className="primary-button"
-                        >
+                        <Link href="/activity" className="primary-button">
                             My activity
                         </Link>
                     }
@@ -69,29 +66,27 @@ export default function Page() {
         );
     }
 
-    // BUG-58: Determine who is viewing the request.
     const isOwner = request.is_owner ?? Boolean(
         item.owner ||
         (
             item.owner_email &&
             profile.email &&
-            item.owner_email.toLowerCase() === profile.email.toLowerCase()
+            item.owner_email.toLowerCase() ===
+                profile.email.toLowerCase()
         )
     );
 
     const isRequester = request.is_requester ?? Boolean(
-        request.requester_email &&
         profile.email &&
-        request.requester_email.toLowerCase() === profile.email.toLowerCase()
+        request.requester_email.toLowerCase() ===
+            profile.email.toLowerCase()
     );
 
-    // The API should return the requester name in request.person.
-    // Some older mock requests contain the seller name instead.
+    const name = request.person?.trim();
+
     const requesterName =
-        request.person?.trim() &&
-        request.person.trim().toLowerCase() !==
-            item.seller.trim().toLowerCase()
-            ? request.person.trim()
+        name && name.toLowerCase() !== item.seller.toLowerCase()
+            ? name
             : "the requester";
 
     const chatName = isOwner ? requesterName : item.seller;
@@ -100,15 +95,38 @@ export default function Page() {
     const done = request.request_status === "Completed";
 
     const closed =
-        request.request_status === "Rejected" ||
-        request.request_status === "Cancelled";
+        request.request_status === "Cancelled" ||
+        request.request_status === "Rejected";
+
+    // BUG-72: Read both students' confirmation flags.
+    const ownerConfirmed = Boolean(request.confirmed_by_owner);
+    const requesterConfirmed = Boolean(
+        request.confirmed_by_requester
+    );
 
     const alreadyConfirmed = isOwner
-        ? Boolean(request.confirmed_by_owner)
-        : Boolean(request.confirmed_by_requester);
+        ? ownerConfirmed
+        : requesterConfirmed;
 
-    // Owners may have several chats for the same listing.
-    // Avoid opening an unrelated requester's conversation.
+    const otherConfirmed = isOwner
+        ? requesterConfirmed
+        : ownerConfirmed;
+
+    const otherStudent = isOwner
+        ? requesterName
+        : item.seller;
+
+    // BUG-72: Display the correct message to each student.
+    const handoverStatus = !active
+        ? ""
+        : ownerConfirmed && requesterConfirmed
+          ? "Both confirmed · Completing handover"
+          : alreadyConfirmed
+            ? `You confirmed · Waiting for ${otherStudent}`
+            : otherConfirmed
+              ? `${otherStudent} confirmed · Your turn`
+              : "Accepted · Pickup arranged";
+
     const chat = threads.find(thread =>
         thread.listingId === item.id &&
         (
@@ -120,7 +138,6 @@ export default function Page() {
 
     const openChat = async () => {
         if (isOwner) {
-            // Owners must not create a chat with themselves.
             router.push(
                 chat?.id ? `/chat/${chat.id}` : "/inbox"
             );
@@ -138,22 +155,17 @@ export default function Page() {
     const mainAction = async () => {
         if (done || closed) {
             router.push("/activity");
-            return;
-        }
-
-        if (active) {
-            if (!alreadyConfirmed && (isOwner || isRequester)) {
-                await completeRequest(request.id);
-            }
-            return;
-        }
-
-        if (isOwner) {
+        } else if (
+            active &&
+            !alreadyConfirmed &&
+            (isOwner || isRequester)
+        ) {
+            await completeRequest(request.id);
+        } else if (isOwner) {
             router.push("/activity");
-            return;
+        } else if (!active) {
+            await openChat();
         }
-
-        await openChat();
     };
 
     const mainLabel = done || closed
@@ -200,7 +212,7 @@ export default function Page() {
                     {done
                         ? "Handover completed"
                         : active
-                          ? "Accepted · Pickup arranged"
+                          ? handoverStatus
                           : closed
                             ? request.request_status
                             : isOwner
@@ -212,9 +224,13 @@ export default function Page() {
                     {done
                         ? "Handover complete."
                         : active
-                          ? isOwner
-                              ? "Pickup arranged for your listing."
-                              : "Your pickup is arranged."
+                          ? alreadyConfirmed
+                              ? "You confirmed the handover."
+                              : otherConfirmed
+                                ? "It's your turn to confirm the handover."
+                                : isOwner
+                                  ? "Pickup arranged for your listing."
+                                  : "Your pickup is arranged."
                           : closed
                             ? `Request ${request.request_status.toLowerCase()}.`
                             : isOwner
@@ -226,9 +242,11 @@ export default function Page() {
                     {done
                         ? "Both students confirmed the handover."
                         : active
-                          ? isOwner
-                              ? `${requesterName} will collect your item. Agree on a public pickup spot.`
-                              : `${item.seller} has saved the item for you. Meet at the agreed campus pickup spot.`
+                          ? alreadyConfirmed || otherConfirmed
+                              ? handoverStatus
+                              : isOwner
+                                ? `${requesterName} will collect your item. Agree on a public pickup spot.`
+                                : `${item.seller} has saved the item for you. Meet at the agreed campus pickup spot.`
                           : closed
                             ? "This request is no longer active."
                             : isOwner
@@ -245,7 +263,6 @@ export default function Page() {
                     <div>
                         <b>{item.title}</b>
                         <strong>{money(item.price)}</strong>
-
                         <small>
                             {item.seller} · {item.location}
                         </small>
@@ -338,9 +355,12 @@ export default function Page() {
                         detail={
                             done
                                 ? "Both students have confirmed"
-                                : isOwner
-                                  ? "Confirm after handing over the item."
-                                  : "Confirm only after receiving the item."
+                                : active &&
+                                    (alreadyConfirmed || otherConfirmed)
+                                  ? handoverStatus
+                                  : isOwner
+                                    ? "Confirm after handing over the item."
+                                    : "Confirm only after receiving the item."
                         }
                     />
                 </div>

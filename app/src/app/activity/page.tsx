@@ -1,18 +1,12 @@
+
 "use client";
 
 import Link from "next/link";
 import { useState } from "react";
 import {
-    CalendarDays,
-    Check,
-    Circle,
-    Clock3,
-    MessageCircle,
-    Pause,
-    PenLine,
-    Plus
+    CalendarDays, Check, Circle, Clock3,
+    MessageCircle, Pause, PenLine, Plus
 } from "lucide-react";
-
 import styles from "./page.module.css";
 import { BoostControl } from "@/components/listings/BoostControl";
 import { ItemRow } from "@/components/listings/ItemRow";
@@ -21,11 +15,77 @@ import { Empty } from "@/components/ui/Empty";
 import { useBoostHistory } from "@/hooks/useBoostHistory";
 import { money } from "@/lib/data";
 import { useMarket } from "@/lib/store";
+import type { Listing, PickupRequest } from "@/types/marketplace";
 
 const tabs = ["Campus pickups", "Completed", "Cancelled", "My listings"] as const;
 type ActivityTab = (typeof tabs)[number];
 
-// Show pickup requests and owned listings in one place.
+function getRole(request: PickupRequest, listing: Listing, email: string) {
+    const address = email.toLowerCase();
+
+    return {
+        owner: request.is_owner ?? Boolean(
+            listing.owner ||
+            (email && listing.owner_email?.toLowerCase() === address)
+        ),
+        requester: request.is_requester ?? Boolean(
+            email && request.requester_email.toLowerCase() === address
+        )
+    };
+}
+
+function getHandoverStatus(
+    request: PickupRequest,
+    listing: Listing,
+    email: string
+) {
+    if (request.request_status !== "Accepted") {
+        return request.request_status;
+    }
+
+    const { owner, requester } = getRole(request, listing, email);
+    const ownerConfirmed = Boolean(request.confirmed_by_owner);
+    const requesterConfirmed = Boolean(request.confirmed_by_requester);
+
+    const name = request.person?.trim();
+    const requesterName =
+        name && name.toLowerCase() !== listing.seller.toLowerCase()
+            ? name
+            : "requester";
+
+    if (ownerConfirmed && requesterConfirmed) {
+        return "Both confirmed · Completing handover";
+    }
+
+    if (owner) {
+        if (ownerConfirmed) {
+            return `You confirmed · Waiting for ${requesterName}`;
+        }
+
+        if (requesterConfirmed) {
+            return `${requesterName} confirmed · Your turn`;
+        }
+    } else if (requester) {
+        if (requesterConfirmed) {
+            return `You confirmed · Waiting for ${listing.seller}`;
+        }
+
+        if (ownerConfirmed) {
+            return `${listing.seller} confirmed · Your turn`;
+        }
+    } else {
+        if (ownerConfirmed) {
+            return "Owner confirmed · Waiting for requester";
+        }
+
+        if (requesterConfirmed) {
+            return "Requester confirmed · Waiting for owner";
+        }
+    }
+
+    return "Accepted · Pickup arranged";
+}
+
 export default function Page() {
     const {
         listings,
@@ -67,41 +127,37 @@ export default function Page() {
         selectedRequests.find(request => request.id === selectedId) ??
         selectedRequests[0];
 
-    const item = listings.find(listing => listing.id === selected?.listingId);
+    const item = listings.find(
+        listing => listing.id === selected?.listingId
+    );
 
-    // Prefer the role returned by the API. Fall back to local mock data.
-    const isOwner =
-        selected?.is_owner ??
-        Boolean(
-            item?.owner ||
-            (item?.owner_email &&
-                profile.email &&
-                item.owner_email.toLowerCase() === profile.email.toLowerCase())
-        );
+    const role = selected && item
+        ? getRole(selected, item, profile.email)
+        : { owner: false, requester: false };
 
-    const isRequester =
-        selected?.is_requester ??
-        Boolean(
-            selected &&
-            profile.email &&
-            selected.requester_email.toLowerCase() === profile.email.toLowerCase()
-        );
-
-    const alreadyConfirmed = isOwner
+    const alreadyConfirmed = role.owner
         ? Boolean(selected?.confirmed_by_owner)
         : Boolean(selected?.confirmed_by_requester);
 
-    const requestIsPending = selected?.request_status === "Pending";
-    const requestIsAccepted = selected?.request_status === "Accepted";
-    const requestIsCompleted = selected?.request_status === "Completed";
-    const requestIsClosed =
+    const pending = selected?.request_status === "Pending";
+    const accepted = selected?.request_status === "Accepted";
+    const completed = selected?.request_status === "Completed";
+
+    const closed =
         selected?.request_status === "Cancelled" ||
         selected?.request_status === "Rejected";
 
-    const performAction = async (action: (id: string) => Promise<boolean>) => {
+    const status = selected && item
+        ? getHandoverStatus(selected, item, profile.email)
+        : "";
+
+    const performAction = async (
+        action: (id: string) => Promise<boolean>
+    ) => {
         if (!selected || busy) return;
 
         setBusy(true);
+
         try {
             await action(selected.id);
         } finally {
@@ -120,12 +176,13 @@ export default function Page() {
             <div className="heading-row">
                 <div>
                     <h1>Your next loop is lined up.</h1>
-                    <p>Track campus pickups and manage your marketplace activity.</p>
+                    <p>
+                        Track campus pickups and manage your marketplace activity.
+                    </p>
                 </div>
 
                 <Link className="outline-action" href="/sell">
-                    <Plus size={16} />
-                    New listing
+                    <Plus size={16} /> New listing
                 </Link>
             </div>
 
@@ -149,20 +206,18 @@ export default function Page() {
                 <div className="seller-items">
                     {mine.map(listing => {
                         const listingTransactions = transactions.filter(
-                            transaction => transaction.listingId === listing.id
-                        );
-                        const hasCompletedBoost = listingTransactions.some(
-                            transaction => transaction.status === "Completed"
-                        );
-                        const hasPendingBoost = listingTransactions.some(
-                            transaction => transaction.status === "Pending"
+                            tx => tx.listingId === listing.id
                         );
 
                         const boostStatus = listing.is_boosted
                             ? "Promoted"
-                            : hasCompletedBoost
+                            : listingTransactions.some(
+                                  tx => tx.status === "Completed"
+                              )
                               ? "Previously boosted"
-                              : hasPendingBoost
+                              : listingTransactions.some(
+                                    tx => tx.status === "Pending"
+                                )
                                 ? "Boost review pending"
                                 : "Organic listing";
 
@@ -175,8 +230,11 @@ export default function Page() {
 
                                 <div className="seller-status">
                                     <span className="subtle-tag">
-                                        {listing.is_paused ? "Paused" : listing.status}
+                                        {listing.is_paused
+                                            ? "Paused"
+                                            : listing.status}
                                     </span>
+
                                     <small>
                                         {boostStatus} · {money(listing.price)}
                                     </small>
@@ -187,14 +245,15 @@ export default function Page() {
                                         href={`/sell/edit/${listing.id}`}
                                         className="outline-action"
                                     >
-                                        <PenLine size={15} />
-                                        Edit
+                                        <PenLine size={15} /> Edit
                                     </Link>
 
                                     <button
                                         type="button"
                                         className="outline-action"
-                                        onClick={() => void pauseListing(listing.id)}
+                                        onClick={() =>
+                                            void pauseListing(listing.id)
+                                        }
                                     >
                                         <Pause size={15} />
                                         {listing.is_paused ? "Resume" : "Pause"}
@@ -225,7 +284,10 @@ export default function Page() {
                             title="No listings yet"
                             subtitle="Post an item to start a new campus loop."
                             action={
-                                <Link href="/sell" className="primary-button">
+                                <Link
+                                    href="/sell"
+                                    className="primary-button"
+                                >
                                     Create listing
                                 </Link>
                             }
@@ -247,26 +309,35 @@ export default function Page() {
                                     key={request.id}
                                     type="button"
                                     className={`white-card activity-preview ${
-                                        selected?.id === request.id ? "selected" : ""
+                                        selected?.id === request.id
+                                            ? "selected"
+                                            : ""
                                     }`}
                                     onClick={() => setSelectedId(request.id)}
                                 >
                                     <div className="next-item">
                                         <img src={listing.image} alt="" />
+
                                         <span>
                                             <b>{listing.title}</b>
-                                            <strong>{money(listing.price)}</strong>
+                                            <strong>
+                                                {money(listing.price)}
+                                            </strong>
                                             <small>
-                                                {listing.condition} · {listing.seller}
+                                                {listing.condition} ·{" "}
+                                                {listing.seller}
                                             </small>
                                         </span>
                                     </div>
 
                                     <span className="subtle-tag">
-                                        {request.request_status === "Accepted"
-                                            ? "Accepted · Pickup arranged"
-                                            : request.request_status}
+                                        {getHandoverStatus(
+                                            request,
+                                            listing,
+                                            profile.email
+                                        )}
                                     </span>
+
                                     <small>{request.date}</small>
                                 </button>
                             );
@@ -284,8 +355,12 @@ export default function Page() {
                             <>
                                 <div className="section-heading">
                                     <h2>
-                                        {item.type === "donate" ? "Donation" : "Item"} pickup
+                                        {item.type === "donate"
+                                            ? "Donation"
+                                            : "Item"}{" "}
+                                        pickup
                                     </h2>
+
                                     <Link
                                         href={`/request/${selected.id}`}
                                         className="outline-action"
@@ -295,10 +370,16 @@ export default function Page() {
                                 </div>
 
                                 <div className="next-item">
-                                    <img src={item.image} alt={item.title} />
+                                    <img
+                                        src={item.image}
+                                        alt={item.title}
+                                    />
+
                                     <span>
                                         <b>{item.title}</b>
-                                        <strong>{money(item.price)}</strong>
+                                        <strong>
+                                            {money(item.price)}
+                                        </strong>
                                         <small>
                                             {item.condition} · {item.seller}
                                         </small>
@@ -315,44 +396,52 @@ export default function Page() {
                                 <div className="activity-step">
                                     <span
                                         className={
-                                            requestIsAccepted || requestIsCompleted
+                                            accepted || completed
                                                 ? "step-filled"
                                                 : "step-empty"
                                         }
                                     >
-                                        {requestIsAccepted || requestIsCompleted ? (
-                                            <Check size={17} />
-                                        ) : (
-                                            <Clock3 size={17} />
-                                        )}
+                                        {accepted || completed
+                                            ? <Check size={17} />
+                                            : <Clock3 size={17} />}
                                     </span>
+
                                     <span>
-                                        {requestIsPending
+                                        {pending
                                             ? "Waiting for owner to accept"
-                                            : requestIsClosed
+                                            : closed
                                               ? `Request ${selected.request_status.toLowerCase()}`
-                                              : "Accepted · Public pickup agreed"}
+                                              : accepted
+                                                ? status
+                                                : "Accepted · Public pickup agreed"}
+                                    </span>
+                                </div>
+
+                                <div className="activity-step">
+                                    <Circle size={17} />
+
+                                    <span>
+                                        Handover ·{" "}
+                                        {completed
+                                            ? "Complete"
+                                            : closed
+                                              ? "Not proceeding"
+                                              : accepted
+                                                ? status
+                                                : "Awaiting collection"}
                                     </span>
                                 </div>
 
                                 <div className="activity-step">
                                     <Circle size={17} />
                                     <span>
-                                        Handover · {requestIsCompleted
-                                            ? "Complete"
-                                            : requestIsClosed
-                                              ? "Not proceeding"
-                                              : "Awaiting collection"}
+                                        Complete · After both students confirm
                                     </span>
-                                </div>
-
-                                <div className="activity-step">
-                                    <Circle size={17} />
-                                    <span>Complete · After both students confirm</span>
                                 </div>
 
                                 <div className="info-strip">
                                     <CalendarDays size={18} />
+
                                     <div>
                                         <b>{selected.date}</b>
                                         <p>
@@ -363,13 +452,17 @@ export default function Page() {
                                 </div>
 
                                 <div className="inline-actions">
-                                    {requestIsPending && isOwner && (
+                                    {pending && role.owner && (
                                         <>
                                             <button
                                                 type="button"
                                                 className="primary-button"
                                                 disabled={busy}
-                                                onClick={() => void performAction(acceptRequest)}
+                                                onClick={() =>
+                                                    void performAction(
+                                                        acceptRequest
+                                                    )
+                                                }
                                             >
                                                 Accept
                                             </button>
@@ -378,41 +471,53 @@ export default function Page() {
                                                 type="button"
                                                 className="outline-action"
                                                 disabled={busy}
-                                                onClick={() => void performAction(rejectRequest)}
+                                                onClick={() =>
+                                                    void performAction(
+                                                        rejectRequest
+                                                    )
+                                                }
                                             >
                                                 Reject
                                             </button>
                                         </>
                                     )}
 
-                                    {(requestIsPending || requestIsAccepted) &&
-                                        (isOwner || isRequester) && (
+                                    {(pending || accepted) &&
+                                        (role.owner || role.requester) && (
                                             <button
                                                 type="button"
                                                 className="outline-action"
                                                 disabled={busy}
-                                                onClick={() => void performAction(cancelRequest)}
+                                                onClick={() =>
+                                                    void performAction(
+                                                        cancelRequest
+                                                    )
+                                                }
                                             >
                                                 Cancel
                                             </button>
                                         )}
 
-                                    {requestIsAccepted &&
-                                        (isOwner || isRequester) &&
+                                    {accepted &&
+                                        (role.owner || role.requester) &&
                                         !alreadyConfirmed && (
                                             <button
                                                 type="button"
                                                 className="primary-button"
                                                 disabled={busy}
-                                                onClick={() => void performAction(completeRequest)}
+                                                onClick={() =>
+                                                    void performAction(
+                                                        completeRequest
+                                                    )
+                                                }
                                             >
                                                 Confirm handover
                                             </button>
                                         )}
 
-                                    {requestIsAccepted && alreadyConfirmed && (
+                                    {accepted && alreadyConfirmed && (
                                         <span className="subtle-tag">
-                                            Your handover confirmation is recorded
+                                            {status}
                                         </span>
                                     )}
 
@@ -426,8 +531,9 @@ export default function Page() {
                                 </div>
 
                                 <p className="aside-muted">
-                                    This request is not complete until both students
-                                    confirm. Pending requests do not count toward impact.
+                                    This request is not complete until both
+                                    students confirm. Pending requests do
+                                    not count toward impact.
                                 </p>
                             </>
                         ) : (
@@ -436,7 +542,10 @@ export default function Page() {
                                 title="No pickup selected"
                                 subtitle="Your campus requests will appear here."
                                 action={
-                                    <Link className="outline-action" href="/explore">
+                                    <Link
+                                        className="outline-action"
+                                        href="/explore"
+                                    >
                                         Browse campus finds
                                     </Link>
                                 }
@@ -448,10 +557,15 @@ export default function Page() {
                         <div className="white-card">
                             <h3>Help</h3>
                             <p>
-                                Campus pickups should happen in public areas.
-                                Confirm only after receiving the item.
+                                Campus pickups should happen in public
+                                areas. Confirm only after receiving
+                                the item.
                             </p>
-                            <Link className="outline-action full-width" href="/help">
+
+                            <Link
+                                className="outline-action full-width"
+                                href="/help"
+                            >
                                 Get request help
                             </Link>
                         </div>

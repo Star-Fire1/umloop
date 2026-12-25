@@ -540,9 +540,9 @@ export function MarketProvider({ children }: { children: ReactNode }) {
         const listing = state.listings.find(item => item.id === request?.listingId);
         if (!request || !listing) { setToast("Request not found."); return false; }
         try {
-            const result = useApi
-                ? await marketplaceApi.confirmHandover(id)
-                : confirmHandover(listing, request, "requester");
+            const result = useApi ? await marketplaceApi.confirmHandover(id) : 
+                confirmHandover(listing, request, (request.is_owner ?? Boolean(listing.owner)) ? "owner" : "requester");
+                
             setState(previous => ({
                 ...previous,
                 listings: previous.listings.map(item => item.id === result.listing.id ? result.listing : item),
