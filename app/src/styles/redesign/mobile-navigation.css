@@ -19,3 +19,102 @@
     }
     .new-layout .top-header { min-width: 0; }
 }
+
+
+/* Prevent Seller Centre horizontal overflow on phones. */
+@media (max-width: 600px) {
+
+    .seller-centre-redesign .seller-centre-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        width: 100%;
+        min-width: 0;
+    }
+
+    /* Keep the Seller Centre menu inside the screen. */
+    .seller-centre-redesign .seller-centre-nav {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        width: 100%;
+        min-width: 0;
+        padding: 14px;
+    }
+
+    .seller-centre-redesign .seller-centre-nav h3 {
+        grid-column: 1 / -1;
+    }
+
+    .seller-centre-redesign .seller-centre-nav a {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    /* Allow the main content and cards to shrink. */
+    .seller-centre-redesign .seller-centre-main,
+    .seller-centre-redesign .seller-centre-list {
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .seller-centre-redesign .seller-centre-list {
+        padding: 12px;
+    }
+
+    /* Each listing uses one column on mobile. */
+    .seller-centre-redesign .seller-centre-entry {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 14px;
+        width: 100%;
+        min-width: 0;
+    }
+
+    .seller-centre-redesign .seller-centre-entry > .item-row {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .seller-centre-redesign .seller-centre-entry .item-row-info {
+        min-width: 0;
+        overflow: hidden;
+    }
+
+    /* Keep status and action buttons within the card. */
+    .seller-centre-redesign .seller-centre-entry-side {
+        width: 100%;
+        min-width: 0;
+        flex-basis: auto;
+        align-items: flex-start;
+    }
+
+    .seller-centre-redesign .seller-centre-entry-side small,
+    .seller-centre-redesign .seller-centre-entry-side .subtle-tag {
+        max-width: 100%;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .seller-centre-redesign .seller-centre-entry-side .inline-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        gap: 8px;
+        width: 100%;
+        min-width: 0;
+    }
+
+    .seller-centre-redesign .seller-centre-entry-side .inline-actions > * {
+        flex: 1 1 130px;
+        min-width: 0;
+        max-width: 100%;
+        white-space: normal;
+    }
+
+    /* Prevent the cards below the listings from overflowing. */
+    .seller-centre-redesign .account-panels {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
