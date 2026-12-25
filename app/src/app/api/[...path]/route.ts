@@ -1816,9 +1816,6 @@ async function handleRequest(
       }
 
       const id = crypto.randomUUID();
-        const nextIsTest =
-          Boolean(existing.is_test) ||
-          resolveIsTestFlag(body.is_test, session.email, existing.owner_email);
       const newListing: StoredListing = {
         id,
         title: titleRes.value,
@@ -2039,6 +2036,10 @@ async function handleRequest(
           throw new Error("SELL_PRICE_ZERO");
         }
 
+        const nextIsTest =
+          Boolean(existing.is_test) ||
+          resolveIsTestFlag(body.is_test, session.email, existing.owner_email);
+
         const merged: StoredListing = {
           ...existing,
           title: nextTitle,
@@ -2053,6 +2054,7 @@ async function handleRequest(
           description: nextDescription,
           tagline: nextTagline,
           is_paused: nextPaused,
+          is_test: nextIsTest,
         };
 
         if (Buffer.byteLength(JSON.stringify(merged), "utf8") > MAX_LISTING_DOC_BYTES) {
@@ -2072,6 +2074,7 @@ async function handleRequest(
           description: merged.description,
           tagline: merged.tagline,
           is_paused: merged.is_paused,
+          is_test: merged.is_test,
         });
 
         return merged;
@@ -3319,6 +3322,101 @@ const nowIso = new Date().toISOString();
           return tB - tA;
         });
       return withCors(req, NextResponse.json(txList, { status: 200 }));
+    }
+
+    if (method === "POST" && routePath === "/transactions/boost") {
+      if (!session) return errorResponse(req, "Authentication required.", 401);
+      if (!session.verified || !isValidUmEmail(session.email)) {
+        return errorResponse(req, "Forbidden: Verified @siswa.um.edu.my email required.", 403);
+      }
+
+      const parsedBody = await readJsonObject(req);
+      if (!parsedBody.ok) return errorResponse(req, parsedBody.message, parsedBody.status);
+      const body = parsedBody.data;
+
+      const rawListingId = body.listingId ?? body.listing_id;
+      const listingId = typeof rawListingId === "string" ? rawListingId.trim() : "";
+      if (!listingId) return errorResponse(req, "listingId is required.", 400);
+      if (!isValidFirestoreDocId(listingId)) {
+        return errorResponse(req, "Listing not found.", 404);
+      }
+
+      if (body.paymentMethod !== undefined && body.paymentMethod !== "QR_CODE") {
+        return errorResponse(req, "Invalid payment method. Must be QR_CODE.", 400);
+      }
+
+      const refRes = parseSafeText(body.paymentReference, "Payment reference", {
+        maxLen: 120,
+        required: true,
+      });
+      if (!refRes.ok) return errorResponse(req, refRes.message, 400);
+      if (refRes.value.length < 4) {
+        return errorResponse(
+          req,
+          "Payment reference must be between 4 and 120 characters.",
+          400
+        );
+      }
+
+      const amountRes =
+        body.amount === undefined || body.amount === null
+          ? { ok: true as const, value: BOOST_PRICE_MYR }
+          : parseMoney(body.amount, "Boost amount", {
+              min: BOOST_PRICE_MYR,
+              max: BOOST_PRICE_MYR,
+            });
+      if (!amountRes.ok) return errorResponse(req, amountRes.message, 400);
+
+      const listingRef = adminDb.collection("listings").doc(listingId);
+      const txId = crypto.randomUUID();
+      const txRef = adminDb.collection("transactions").doc(txId);
+
+      const boostRecord = await adminDb.runTransaction(async (tx) => {
+        const [lSnap, existingBoostsSnap] = await Promise.all([
+          tx.get(listingRef),
+          tx.get(adminDb.collection("transactions").where("listingId", "==", listingId)),
+        ]);
+
+        if (!lSnap.exists) throw new Error("NOT_FOUND");
+        const listing = lSnap.data() as StoredListing;
+        if (!isListingOwner(listing, session)) throw new Error("FORBIDDEN");
+        if (listing.status !== "Available" || listing.is_paused) {
+          throw new Error("CONFLICT_BOOST_UNAVAILABLE");
+        }
+        if (listing.boosted_once || listing.is_boosted) {
+          throw new Error("ALREADY_BOOSTED");
+        }
+
+        for (const docSnap of existingBoostsSnap.docs) {
+          const existingStatus = docSnap.data()?.status;
+          if (existingStatus === "Pending") {
+            throw new Error("BOOST_PENDING");
+          }
+          if (existingStatus === "Completed") {
+            throw new Error("ALREADY_BOOSTED");
+          }
+        }
+
+        const nowIso = new Date().toISOString();
+        const record: BoostTransaction = {
+          id: txId,
+          listingId,
+          userEmail: session.email.toLowerCase(),
+          amount: amountRes.value,
+          currency: "MYR",
+          paymentMethod: "QR_CODE",
+          status: "Pending",
+          paymentReference: refRes.value,
+          createdAt: nowIso,
+          boostedUntil: null,
+        };
+
+        // Leave listing unboosted until manually approved after verifying payment
+        tx.set(txRef, record);
+        return record;
+      });
+
+      return withCors(req, NextResponse.json(toPublicTransaction(boostRecord), { status: 201 }));
     }
 
     if (method === "GET" && routePath === "/transactions/pending") {
