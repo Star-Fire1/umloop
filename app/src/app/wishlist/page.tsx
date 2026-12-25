@@ -11,7 +11,7 @@ import { Shell } from "@/components/layout/Shell";
 
 // A wishlist save is separate from an accepted request.
 export default function Page() {
-    const { listings, saved } = useMarket();
+    const { listings, saved, requests, profile } = useMarket();
     const [tab, setTab] = useState("Saved items");
     const items = listings.filter(item => saved.includes(item.id));
 
