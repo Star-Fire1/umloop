@@ -85,7 +85,6 @@ export default function Page() {
     const available =
         item.status === "Available" && !item.is_paused;
 
-    // BUG-58: Identify the listing owner.
     const isOwner = Boolean(
         item.owner ||
         (
@@ -96,8 +95,6 @@ export default function Page() {
         )
     );
 
-    // BUG-04: Check whether this listing is reserved
-    // for the currently logged-in requester.
     const reservedForYou =
         item.status === "Reserved" &&
         requests.some(request =>
@@ -113,8 +110,6 @@ export default function Page() {
             )
         );
 
-    // BUG-04: Display the correct availability status
-    // for owners, accepted requesters and other students.
     const statusLabel =
         item.status === "Reserved"
             ? isOwner
@@ -126,8 +121,6 @@ export default function Page() {
               ? "Paused"
               : item.status;
 
-    // BUG-58: Owners manage their listing instead
-    // of opening a request form.
     const requestHref = isOwner
         ? `/sell/edit/${id}`
         : item.type === "donate"
@@ -310,7 +303,6 @@ export default function Page() {
                             payment is processed by UMLoop.
                         </p>
 
-                        {/* BUG-04 and BUG-58: Correct actions by role. */}
                         {isOwner ? (
                             <Link
                                 href={`/sell/edit/${id}`}
@@ -373,6 +365,33 @@ export default function Page() {
                         </small>
                     </div>
 
+                    {/* BUG-70: Only show the recycling box on
+                        Recyclable listings, directly below the
+                        purchase panel. */}
+                    {item.reuse_category === "Recyclable" && (
+                        <section
+                            className={recycleStyles.recyclingNote}
+                        >
+                            <Leaf size={20} />
+
+                            <div>
+                                <h3>
+                                    Can’t pass it on? Recycle it.
+                                </h3>
+
+                                <p>
+                                    Check what Kloth Cares accepts,
+                                    then take clean and dry items
+                                    to a collection bin yourself.
+                                    UMLoop does not collect clothing.
+                                </p>
+
+                                <KlothLinks compact />
+                                <KlothCredit />
+                            </div>
+                        </section>
+                    )}
+
                     <div className="white-card detail-seller-card">
                         <Link
                             href={`/student/${encodeURIComponent(
@@ -417,30 +436,6 @@ export default function Page() {
                             </p>
                         </div>
                     </div>
-
-                    {item.category === "Fashion" && (
-                        <section
-                            className={recycleStyles.recyclingNote}
-                        >
-                            <Leaf size={20} />
-
-                            <div>
-                                <h3>
-                                    Can’t pass it on? Recycle it.
-                                </h3>
-
-                                <p>
-                                    Check what Kloth Cares accepts,
-                                    then take clean and dry items
-                                    to a collection bin yourself.
-                                    UMLoop does not collect clothing.
-                                </p>
-
-                                <KlothLinks compact />
-                                <KlothCredit />
-                            </div>
-                        </section>
-                    )}
 
                     <button
                         type="button"
