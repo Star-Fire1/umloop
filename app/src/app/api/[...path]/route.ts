@@ -65,6 +65,22 @@ export interface PickupRequest {
   confirmed_by_requester: boolean;
   confirmed_by_owner: boolean;
   created_at?: string;
+  accepted_at?: string | null;
+  accepted_by_uid?: string | null;
+  accepted_by_role?: "owner" | null;
+  rejected_at?: string | null;
+  rejected_by_uid?: string | null;
+  rejected_by_role?: "owner" | null;
+  cancelled_at?: string | null;
+  cancelled_by_uid?: string | null;
+  cancelled_by_role?: "owner" | "requester" | null;
+  owner_confirmed_at?: string | null;
+  owner_confirmed_by_uid?: string | null;
+  requester_confirmed_at?: string | null;
+  requester_confirmed_by_uid?: string | null;
+  completed_at?: unknown;
+  completed_by_uid?: string | null;
+  completed_by_role?: "owner" | "requester" | null;
 }
 
 interface StoredMessage {
@@ -110,6 +126,9 @@ export interface BoostTransaction {
   paymentReference?: string;
   createdAt: string;
   boostedUntil?: string | null;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  rejectReason?: string | null;
 }
 
 type JsonObject = Record<string, unknown>;
@@ -134,11 +153,27 @@ const MAX_SAVED_ITEMS = 200;
 const MAX_MESSAGES_PER_THREAD = 500;
 const MAX_THREAD_DOC_BYTES = 950 * 1024;
 const MAX_LISTINGS_FETCH = 500;
+const DEFAULT_LISTINGS_PAGE_LIMIT = 20;
+const MAX_LISTINGS_PAGE_LIMIT = 30;
 const MAX_WANTED_FETCH = 500;
 const MAX_TRANSACTIONS_FETCH = 200;
 
 const MAX_PRICE_MYR = 10000;
 const BOOST_PRICE_MYR = Number(process.env.BOOST_PRICE_MYR || "5") || 5;
+const BOOST_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
+const ALLOWED_STUDY_YEARS_MAP: Record<string, string> = {
+  foundation: "Foundation",
+  "year 1": "Year 1",
+  "year 2": "Year 2",
+  "year 3": "Year 3",
+  "year 4": "Year 4",
+  "year 5": "Year 5",
+  master: "Master",
+  "master's": "Master's",
+  masters: "Master's",
+  postgraduate: "Postgraduate",
+  phd: "PhD",
+};
 const MAX_PICKUP_FUTURE_MS = 365 * 24 * 60 * 60 * 1000;
 const PICKUP_PAST_TOLERANCE_MS = 5 * 60 * 1000;
 
@@ -220,20 +255,90 @@ function isValidUmEmail(email: string): boolean {
   return isValidFirestoreDocId(cleaned);
 }
 
-function isTestAccountEmail(email: string): boolean {
-  const configured = (process.env.TEST_ACCOUNT_EMAILS || "")
-    .split(",")
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
-  return configured.includes(email.toLowerCase());
+function hasOwn(obj: JsonObject, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(obj, key);
 }
 
-// BUG-22 / security: Regular students cannot spoof is_test to bypass the reuse counter
-function resolveIsTestFlag(requested: unknown, email: string): boolean {
-  if (process.env.ALLOW_CLIENT_IS_TEST === "true" || isTestAccountEmail(email)) {
+function getTestAccountEmailSet(): Set<string> {
+  return new Set(
+    (process.env.TEST_ACCOUNT_EMAILS || "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
+function isTestAccountEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return getTestAccountEmailSet().has(email.trim().toLowerCase());
+}
+
+// BUG-22 & D6: Anything touched by a listed test account is forced to is_test: true.
+// Regular students still cannot spoof is_test unless ALLOW_CLIENT_IS_TEST=true.
+function resolveIsTestFlag(
+  requested: unknown,
+  ...emails: Array<string | null | undefined>
+): boolean {
+  if (emails.some((e) => isTestAccountEmail(e))) {
+    return true;
+  }
+  if (process.env.ALLOW_CLIENT_IS_TEST === "true") {
     return requested === true;
   }
   return false;
+}
+
+function getAdminEmailSet(): Set<string> {
+  return new Set(
+    (process.env.ADMIN_EMAILS || "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
+function isAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return getAdminEmailSet().has(email.trim().toLowerCase());
+}
+
+function toIsoOrNull(val: unknown): string | null {
+  if (!val) return null;
+  if (typeof val === "string") {
+    const ms = Date.parse(val);
+    return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+  }
+  if (
+    typeof val === "object" &&
+    val !== null &&
+    "toDate" in val &&
+    typeof (val as { toDate: unknown }).toDate === "function"
+  ) {
+    const d = (val as { toDate: () => Date }).toDate();
+    return d instanceof Date && !Number.isNaN(d.getTime()) ? d.toISOString() : null;
+  }
+  return null;
+}
+
+function parseStudyYear(
+  raw: unknown,
+  opts: { required?: boolean } = {}
+): { ok: true; value: string } | { ok: false; message: string } {
+  const textRes = parseSafeText(raw, "Year", {
+    maxLen: 30,
+    required: opts.required,
+  });
+  if (!textRes.ok) return textRes;
+  if (!textRes.value) return { ok: true, value: "" };
+  const canonical = ALLOWED_STUDY_YEARS_MAP[textRes.value.toLowerCase()];
+  if (!canonical) {
+    return {
+      ok: false,
+      message:
+        "Invalid year of study. Allowed values: Foundation, Year 1–Year 5, Master, Postgraduate, PhD.",
+    };
+  }
+  return { ok: true, value: canonical };
 }
 
 function formatMalaysiaDateTime(iso: string): string {
@@ -394,10 +499,9 @@ function sniffImageMime(buf: Buffer): string | null {
 }
 
 function isBoostActive(listing: Partial<StoredListing>, nowMs = Date.now()): boolean {
-  if (!listing.is_boosted) return false;
-  if (!listing.boosted_until) return true;
+  if (!listing.is_boosted || !listing.boosted_until) return false;
   const untilMs = Date.parse(listing.boosted_until);
-  if (Number.isNaN(untilMs)) return false;
+  if (!Number.isFinite(untilMs)) return false;
   return untilMs > nowMs;
 }
 
@@ -514,6 +618,7 @@ function withCors(req: NextRequest, res: NextResponse): NextResponse {
     res.headers.set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
     res.headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
     res.headers.set("Vary", "Origin");
+    res.headers.set("Access-Control-Expose-Headers", "X-Total-Count");
   }
   return res;
 }
@@ -847,7 +952,8 @@ function isListingOwner(listing: Partial<StoredListing>, session: Profile): bool
 // Normalize both new REST listings and legacy Firestore records into frontend shape without exposing owner_email
 function toPublicListing(
   listing: Partial<StoredListing> & { id: string; owner_uid?: string | null },
-  viewerEmail: string | null
+  viewerEmail: string | null,
+  options: { feedMode?: boolean } = {}
 ) {
   const rawCat = String(listing.category || "Books");
   const isUiCategory = (ALLOWED_CATEGORIES as readonly string[]).includes(rawCat);
@@ -882,7 +988,7 @@ function toPublicListing(
     category: uiCategory,
     reuse_category: reuseCategory,
     status: listing.status || "Available",
-    is_test: Boolean(listing.is_test),
+    is_test: Boolean(listing.is_test) || isTestAccountEmail(ownerEmail),
     is_paused: Boolean(listing.is_paused),
     is_boosted: activeBoost,
     boosted_until: activeBoost ? listing.boosted_until ?? null : null,
@@ -892,7 +998,7 @@ function toPublicListing(
     ),
     condition: String(listing.condition || "Good"),
     image: images[0],
-    images,
+    images: options.feedMode ? [] : images,
     seller: String(listing.seller || "Verified UM student"),
     location: String(listing.location || "Central Library"),
     description: String(listing.description || "Available for campus handover."),
@@ -925,12 +1031,37 @@ function toPublicRequest(reqRecord: PickupRequest, viewerEmail: string) {
     pickup_at: reqRecord.pickup_at ?? null,
     location: reqRecord.location || "Central Library",
     request_status: reqRecord.request_status,
-    is_test: Boolean(reqRecord.is_test),
+    is_test:
+      Boolean(reqRecord.is_test) ||
+      isTestAccountEmail(reqRecord.owner_email) ||
+      isTestAccountEmail(reqRecord.requester_email),
     confirmed_by_requester: Boolean(reqRecord.confirmed_by_requester),
     confirmed_by_owner: Boolean(reqRecord.confirmed_by_owner),
-    created_at: reqRecord.created_at || null,
+    created_at: toIsoOrNull(reqRecord.created_at),
+    accepted_at: toIsoOrNull(reqRecord.accepted_at),
+    accepted_by_role: reqRecord.accepted_by_role ?? null,
+    rejected_at: toIsoOrNull(reqRecord.rejected_at),
+    rejected_by_role: reqRecord.rejected_by_role ?? null,
+    cancelled_at: toIsoOrNull(reqRecord.cancelled_at),
+    cancelled_by_role: reqRecord.cancelled_by_role ?? null,
+    owner_confirmed_at: toIsoOrNull(reqRecord.owner_confirmed_at),
+    requester_confirmed_at: toIsoOrNull(reqRecord.requester_confirmed_at),
+    completed_at: toIsoOrNull(reqRecord.completed_at),
+    completed_by_role: reqRecord.completed_by_role ?? null,
     is_owner: isOwner,
     is_requester: isRequester,
+  };
+}
+
+function toPublicTransaction(tx: BoostTransaction) {
+  const { userEmail, reviewedBy, ...publicTx } = tx;
+  void userEmail;
+  void reviewedBy;
+  return {
+    ...publicTx,
+    boostedUntil: publicTx.boostedUntil ?? null,
+    reviewedAt: publicTx.reviewedAt ?? null,
+    rejectReason: publicTx.rejectReason ?? null,
   };
 }
 
@@ -965,13 +1096,17 @@ function toFrontendThread(thread: StoredThread, viewerEmail: string) {
 
 function parsePaginationParams(
   searchParams: URLSearchParams,
-  maxLimit: number
+  maxLimit: number,
+  defaultLimit = maxLimit
 ): { limit: number; offset: number } {
   const rawLimit = searchParams.get("limit");
   const rawOffset = searchParams.get("offset");
-  const limitNum = rawLimit ? Number.parseInt(rawLimit, 10) : maxLimit;
+  const limitNum = rawLimit ? Number.parseInt(rawLimit, 10) : defaultLimit;
   const offsetNum = rawOffset ? Number.parseInt(rawOffset, 10) : 0;
-  const limit = Number.isFinite(limitNum) && limitNum > 0 ? Math.min(limitNum, maxLimit) : maxLimit;
+  const limit =
+    Number.isFinite(limitNum) && limitNum > 0
+      ? Math.min(limitNum, maxLimit)
+      : defaultLimit;
   const offset = Number.isFinite(offsetNum) && offsetNum >= 0 ? offsetNum : 0;
   return { limit, offset };
 }
