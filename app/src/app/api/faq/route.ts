@@ -483,6 +483,22 @@ const APPROVED_FAQ_KNOWLEDGE_BASE: Record<string, KnowledgeChunk> = {
       "回收", "旧衣", "衣服", "纺织品", "面料", "回收箱", "投放"
     ],
   },
+  q7: {
+    id: "q7",
+    question: "Is UMLoop free to use?",
+    answers: {
+      en: "Yes—UMLoop is free for Universiti Malaya students (@siswa.um.edu.my) to register, browse, post listings, send requests, and complete handovers with no platform fee or commission. For Affordable Resale items, students pay the seller's listed price directly. An optional paid listing boost may also be available for extra visibility.",
+      ms: "Ya—UMLoop adalah percuma untuk pelajar Universiti Malaya (@siswa.um.edu.my) mendaftar, melayari, menyiarkan barangan, menghantar permintaan, dan menyelesaikan serahan tanpa yuran platform atau komisen. Bagi barangan Affordable Resale, pembayaran dibuat terus antara pelajar mengikut harga penjual. Pilihan Boost berbayar (opsyenal) mungkin tersedia untuk menambah keterlihatan.",
+      zh: "是的——UMLoop 对马来亚大学在校生（@siswa.um.edu.my）基础功能免费，注册、浏览、发布物品、发起预约及完成线下面交均无平台费或佣金。选择 Affordable Resale（低价转卖）时，买方按卖家标价直接向卖家付款；若平台开启了 Boost 推广功能，卖家也可自愿付费置顶曝光。",
+    },
+    tokens: 232,
+    keywords: [
+      "is umloop free", "umloop free", "free to use", "free to join", "free to register",
+      "free to list", "free to post", "platform fee", "listing fee", "commission",
+      "adakah umloop percuma", "umloop percuma", "yuran", "komisen",
+      "umloop 免费", "umloop免费", "免费吗", "收费吗", "平台费", "佣金"
+    ],
+  },
 };
 
 // 2. Bounded Firestore Item Tooling (fixes BUG-32 & reduces reads for BUG-61)
@@ -559,20 +575,80 @@ function retrieveIntent(queryText: string) {
   ];
   const isNoCollectionQuery = collectionKeywords.some((kw) => matchesKeyword(qLower, kw));
 
-  // Priority 3: Listing/selling/donating/exchanging items on UMLoop instead of Kloth (BUG-38 fixed)
-  const umloopTradeKeywords = [
-    "sell", "donate", "exchange", "trade", "list", "post",
-    "jual", "derma", "tukar",
-    "卖", "捐赠", "捐", "交换", "发布", "转卖", "挂出"
-  ];
+  // Priority 3: Explicit recycling context (reused to guard pricing & clarify Kloth vs UMLoop)
   const explicitRecycleContext = [
     "kloth", "bin", "bins", "bin map", "recycle", "recycling", "kitar semula", "回收", "回收箱"
   ].some((kw) => matchesKeyword(qLower, kw));
 
+  // Priority 3a: "Is UMLoop free?" / platform fee intent (BUG-67)
+  // Avoid matching bare "free" (e.g., "Are there free clothes available?")
+  const freePricingKeywords = [
+    "is umloop free", "umloop free", "is it free", "free to use", "free to join",
+    "free to register", "free to sign up", "free to list", "free to post",
+    "any fee", "any fees", "listing fee", "platform fee", "service fee",
+    "commission", "how much to use", "do i have to pay", "need to pay",
+    "cost to use", "cost to post", "cost to list", "charge a fee",
+    "adakah umloop percuma", "umloop percuma", "percuma ke", "guna percuma",
+    "ada caj", "ada bayaran", "yuran", "komisen", "kena bayar",
+    "umloop 免费", "umloop免费", "免费吗", "收费吗", "要钱吗", "要付费吗",
+    "手续费", "平台费", "佣金", "免费使用"
+  ];
+  const isFreePricingQuery =
+    freePricingKeywords.some((kw) => matchesKeyword(qLower, kw)) &&
+    !explicitRecycleContext;
+
+  // Priority 3b: Selling/donating/exchanging items on UMLoop prioritized over Kloth (BUG-38 & BUG-67)
+  // Removed bare "list" and "post" to avoid coding false positives like "sort a Python list" or "HTTP POST".
+  const umloopSellExchangeKeywords = [
+    "sell", "selling", "resell", "exchange", "trade",
+    "put up for sale", "for sale on umloop",
+    "jual", "tukar",
+    "卖", "转卖", "交换", "挂出", "挂在", "挂到", "上架"
+  ];
+  const umloopDonateKeywords = [
+    "donate", "give away",
+    "derma",
+    "捐", "捐赠"
+  ];
+  const umloopListPhraseRegexes = [
+    /\b(?:list|post)\b.{0,30}\bon\s+umloop\b/i,
+    /\b(?:list|post)\s+(?:(?:an?|my|old|used|wearable|spare|extra|secondhand|second-hand)\s+)?(?:(?!of\b|in\b|to\b|with\b|from\b|into\b|for\b|on\b)[\w-]+\s+){0,2}(?:items?|listings?|clothes?|clothing|garments?|apparel|shirts?|t-shirts?|pants|jeans|dress(?:es)?|jackets?|sweaters?|hoodies?|shoes?|sneakers?|bags?|backpacks?|books?|textbooks?|tech|dorm|textiles?|stuff|things?)\b/i,
+    /\blisting\s+(?:my|old|used|wearable|clothes?|clothing|an?\s+item|items?|on\s+umloop)\b/i,
+    /senaraikan\s+(?:barang|barangan|pakaian|baju|kasut|di\s+umloop)/i,
+    /发布(?:物品|商品|旧衣|衣服|书|教材|鞋子|二手)/,
+  ];
+  const insteadOfRecycleKeywords = [
+    "instead of", "rather than", "or recycle", "or recycling", "or kloth", "vs kloth", "versus kloth",
+    "daripada", "bukan kitar semula", "bukan kloth", "atau kloth", "atau kitar semula",
+    "而不是", "不用回收", "不去kloth", "不去 kloth", "还是回收", "还是拿去", "还是kloth", "或回收", "或者回收"
+  ];
+
+  const hasSellOrExchangeIntent = umloopSellExchangeKeywords.some((kw) =>
+    matchesKeyword(qLower, kw)
+  );
+  const hasDonateIntent = umloopDonateKeywords.some((kw) =>
+    matchesKeyword(qLower, kw)
+  );
+  const hasListPhraseIntent = umloopListPhraseRegexes.some((rx) => rx.test(qLower));
+  const mentionsUmloop = matchesKeyword(qLower, "umloop");
+  const hasInsteadOfRecycle = insteadOfRecycleKeywords.some((kw) =>
+    matchesKeyword(qLower, kw)
+  );
+
+  // Prioritize UMLoop marketplace whenever the user mentions UMLoop, contrasts against recycling,
+  // asks to sell/exchange, or doesn't explicitly ask about Kloth/recycling bins.
+  // ("Where is the Kloth bin to donate clothes?" still goes to Kloth bin lookup.)
   const isUmloopListClothesQuery =
-    umloopTradeKeywords.some((kw) => matchesKeyword(qLower, kw)) &&
-    !explicitRecycleContext &&
-    !matchesKeyword(qLower, "count");
+    !isImpactPolicyQuestion &&
+    (hasSellOrExchangeIntent || hasListPhraseIntent || hasDonateIntent) &&
+    (mentionsUmloop || hasInsteadOfRecycle || hasSellOrExchangeIntent || !explicitRecycleContext);
+
+  const isKlothSellClarify =
+    isUmloopListClothesQuery &&
+    explicitRecycleContext &&
+    !mentionsUmloop &&
+    !hasInsteadOfRecycle &&
+    hasSellOrExchangeIntent;
 
   // Priority 4: Certificate inquiry (BUG-35)
   const isCertificateQuery = ["certificate", "sijil", "证书"].some((kw) =>
@@ -729,7 +805,9 @@ function retrieveIntent(queryText: string) {
     wantsPromptReveal,
     isImpactPolicyQuestion,
     isNoCollectionQuery,
+    isFreePricingQuery,
     isUmloopListClothesQuery,
+    isKlothSellClarify,
     isCertificateQuery,
     isPrepRulesQuery,
     isInventoryQuery,
@@ -890,15 +968,42 @@ export async function POST(request: Request) {
   const effectiveCount = Math.max(serverCount, safeClientCount);
 
   // Check session cap BEFORE incrementing IP quota so blocked retries don't drain shared campus NAT IP
-  if (effectiveCount >= MAX_QUERIES_PER_SESSION || !checkAndIncrementIpQuota(clientIp, now)) {
+  if (effectiveCount >= MAX_QUERIES_PER_SESSION) {
+    const rateLimitLang: SupportedLang = hasCustomQuestion ? detectLanguage(cleanQ) : "en";
+    const sessionLimitReplies: Record<SupportedLang, string> = {
+      en: `You have reached the limit of ${MAX_QUERIES_PER_SESSION} questions for this session. Please try again later.`,
+      ms: `Anda telah mencapai had ${MAX_QUERIES_PER_SESSION} soalan bagi sesi ini. Sila cuba lagi nanti.`,
+      zh: `本次会话的提问次数已达上限（${MAX_QUERIES_PER_SESSION} 次），请稍后再试。`,
+    };
     return jsonWithSessionCookie(
       {
         question: cleanQ || "Approved FAQ Query",
-        answer: `You have reached the limit of ${MAX_QUERIES_PER_SESSION} questions for this session. Please try again later.`,
+        answer: sessionLimitReplies[rateLimitLang],
         tokensUsed: 0,
         latencyMs: Date.now() - startTime + 15,
         outcome: "FAILURE_USAGE_LIMIT",
-        mode: "Rate-Limit Guardrail (/api/faq)",
+        mode: "Session Rate-Limit Guardrail (/api/faq)",
+      },
+      request,
+      shouldSetCookie ? sid : null
+    );
+  }
+
+  if (!checkAndIncrementIpQuota(clientIp, now)) {
+    const rateLimitLang: SupportedLang = hasCustomQuestion ? detectLanguage(cleanQ) : "en";
+    const ipLimitReplies: Record<SupportedLang, string> = {
+      en: "Too many FAQ questions have been sent from your network this hour. Please wait until the hourly limit resets and try again.",
+      ms: "Terlalu banyak soalan FAQ telah dihantar dari rangkaian anda dalam jam ini. Sila tunggu sebentar sehingga had sejam diset semula dan cuba lagi.",
+      zh: "当前网络在本小时内的 FAQ 提问次数已达上限，请等待本小时额度重置后再试。",
+    };
+    return jsonWithSessionCookie(
+      {
+        question: cleanQ || "Approved FAQ Query",
+        answer: ipLimitReplies[rateLimitLang],
+        tokensUsed: 0,
+        latencyMs: Date.now() - startTime + 15,
+        outcome: "FAILURE_USAGE_LIMIT",
+        mode: "IP Rate-Limit Guardrail (/api/faq)",
       },
       request,
       shouldSetCookie ? sid : null
@@ -943,9 +1048,10 @@ You support English, Bahasa Melayu, and Chinese. Always reply in the SAME langua
 1. Eligibility: Only @siswa.um.edu.my emails can register, post, or request items.
 2. Item Categories: Books, Tech, Fashion, Dorm, and Textile.
 3. Circulation Types: Exchange, Donation, Affordable Resale, Recyclable.
-4. Selling/donating old clothes on UMLoop: Students CAN list wearable clothes on UMLoop under Fashion or Textile (Affordable Resale, Exchange, or Donation) instead of recycling them.
+4. Selling/donating old clothes on UMLoop: Students CAN list wearable clothes on UMLoop under Fashion or Textile (Affordable Resale, Exchange, or Donation) instead of recycling them. Whenever a student asks about selling, exchanging, donating, or listing clothes on UMLoop (even if Kloth or recycling is also mentioned), prioritize UMLoop marketplace guidance first and clarify that Kloth Cares bins are only for free recycling drop-offs (no payment).
 5. Workflow Statuses: Available -> Reserved (locked from double reservation) -> Available (if Cancelled) or Completed (after handover).
 6. Sustainability Metrics: UMLoop's Reuse Counter ONLY increments after a genuine completed student handover on UMLoop. Opening the Kloth bin map, dropping clothes at a Kloth bin, or earning recycling clicks does NOT increment UMLoop points or the Reuse Counter.
+7. Pricing: UMLoop is free for @siswa.um.edu.my students to register, browse, post listings, send requests, and complete handovers (no platform fee or commission). Buyers pay the seller's listed price directly for Affordable Resale items. An optional paid listing boost may also be available for extra visibility.
 
 [Approved Kloth Cares Recycling Guidance]:
 - Students must bring accepted items to Kloth Cares bins themselves. UMLoop does NOT collect clothes and you cannot leave recycling bags at campus pickup spots (e.g., library pickup spot).
@@ -1097,13 +1203,36 @@ You support English, Bahasa Melayu, and Chinese. Always reply in the SAME langua
         );
       }
 
-      // 3. Selling / donating / listing clothes on UMLoop (BUG-38)
+      // 3a. "Is UMLoop free?" / platform fee inquiry (BUG-67)
+      // Placed before listing guidance so "Is it free to list items on UMLoop?" answers pricing first.
+      if (intent.isFreePricingQuery) {
+        return jsonWithSessionCookie(
+          {
+            question: cleanQ,
+            answer: APPROVED_FAQ_KNOWLEDGE_BASE.q7.answers[lang],
+            tokensUsed: APPROVED_FAQ_KNOWLEDGE_BASE.q7.tokens,
+            latencyMs: Date.now() - startTime + 60,
+            outcome: "SUCCESS",
+            mode: "UMLoop Pricing Policy (/api/faq)",
+          },
+          request,
+          shouldSetCookie ? sid : null
+        );
+      }
+
+      // 3b. Selling / donating / listing clothes on UMLoop prioritized over Kloth (BUG-38)
       if (intent.isUmloopListClothesQuery) {
-        const listClothesReplies: Record<SupportedLang, string> = {
-          en: "Yes! You can list clean, wearable clothes or other eligible items directly on UMLoop under Books, Tech, Fashion, Dorm, or Textile as Affordable Resale (Sell), Exchange, or Donation for other UM students. Use Kloth Cares bins only for items you choose to recycle instead of listing.",
-          ms: "Ya! Anda boleh menyenaraikan pakaian yang masih elok atau barangan lain terus di UMLoop di bawah kategori Books, Tech, Fashion, Dorm, atau Textile sebagai Affordable Resale (Jual), Exchange (Tukar), atau Donation (Derma) untuk pelajar UM lain.",
-          zh: "可以！你可以直接把干净且仍可穿着的旧衣或其他合规物品发布到 UMLoop（Books / Tech / Fashion / Dorm / Textile 分类下），选择 Affordable Resale（低价转卖）、Exchange（交换）或 Donation（免费捐赠）给其他马大同学；仅需回收处理时再使用 Kloth Cares 回收箱。",
-        };
+        const listClothesReplies: Record<SupportedLang, string> = intent.isKlothSellClarify
+          ? {
+              en: "You can't sell or exchange items at Kloth Cares bins—those are for recycling drop-offs only (no payment). Instead, you can list clean, wearable clothes directly on UMLoop under Fashion or Textile as Affordable Resale (Sell), Exchange, or Donation for other UM students.",
+              ms: "Anda tidak boleh menjual atau menukar barangan di tong Kloth Cares—ia hanya untuk kutipan kitar semula tanpa bayaran. Sebaliknya, senaraikan pakaian yang masih elok terus di UMLoop di bawah kategori Fashion atau Textile sebagai Affordable Resale (Jual), Exchange (Tukar), atau Donation (Derma).",
+              zh: "Kloth Cares 回收箱仅接收无偿回收投放，不支持售卖或交换。如果你想卖出或交换仍可穿着的旧衣，请直接发布到 UMLoop（Fashion 或 Textile 分类下），选择 Affordable Resale（低价转卖）、Exchange（交换）或 Donation（免费捐赠）。",
+            }
+          : {
+              en: "Yes! You can list clean, wearable clothes or other eligible items directly on UMLoop under Books, Tech, Fashion, Dorm, or Textile as Affordable Resale (Sell), Exchange, or Donation for other UM students. Use Kloth Cares bins only for items you choose to recycle instead of listing.",
+              ms: "Ya! Anda boleh menyenaraikan pakaian yang masih elok atau barangan lain terus di UMLoop di bawah kategori Books, Tech, Fashion, Dorm, atau Textile sebagai Affordable Resale (Jual), Exchange (Tukar), atau Donation (Derma) untuk pelajar UM lain.",
+              zh: "可以！你可以直接把干净且仍可穿着的旧衣或其他合规物品发布到 UMLoop（Books / Tech / Fashion / Dorm / Textile 分类下），选择 Affordable Resale（低价转卖）、Exchange（交换）或 Donation（免费捐赠）给其他马大同学；仅需回收处理时再使用 Kloth Cares 回收箱。",
+            };
         return jsonWithSessionCookie(
           {
             question: cleanQ,
