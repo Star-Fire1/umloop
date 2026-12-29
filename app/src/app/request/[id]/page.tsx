@@ -66,6 +66,7 @@ export default function Page() {
         );
     }
 
+    // Determine whether this student owns the listing.
     const isOwner = request.is_owner ?? Boolean(
         item.owner ||
         (
@@ -82,12 +83,14 @@ export default function Page() {
             profile.email.toLowerCase()
     );
 
+    // BUG-80: Display the requester, not the seller.
     const name = request.person?.trim();
 
     const requesterName =
-        name && name.toLowerCase() !== item.seller.toLowerCase()
+        name &&
+        name.toLowerCase() !== item.seller.trim().toLowerCase()
             ? name
-            : "the requester";
+            : "Student requester";
 
     const chatName = isOwner ? requesterName : item.seller;
 
@@ -98,7 +101,6 @@ export default function Page() {
         request.request_status === "Cancelled" ||
         request.request_status === "Rejected";
 
-    // BUG-72: Read both students' confirmation flags.
     const ownerConfirmed = Boolean(request.confirmed_by_owner);
     const requesterConfirmed = Boolean(
         request.confirmed_by_requester
@@ -116,7 +118,7 @@ export default function Page() {
         ? requesterName
         : item.seller;
 
-    // BUG-72: Display the correct message to each student.
+    // Preserve BUG-72 role-specific confirmation status.
     const handoverStatus = !active
         ? ""
         : ownerConfirmed && requesterConfirmed
@@ -127,6 +129,7 @@ export default function Page() {
               ? `${otherStudent} confirmed · Your turn`
               : "Accepted · Pickup arranged";
 
+    // Avoid opening the owner's own conversation.
     const chat = threads.find(thread =>
         thread.listingId === item.id &&
         (
@@ -141,6 +144,7 @@ export default function Page() {
             router.push(
                 chat?.id ? `/chat/${chat.id}` : "/inbox"
             );
+
             return;
         }
 
@@ -216,7 +220,7 @@ export default function Page() {
                           : closed
                             ? request.request_status
                             : isOwner
-                              ? "New request received"
+                              ? `Request from ${requesterName}`
                               : "Request sent"}
                 </CheckedBadge>
 
@@ -234,7 +238,7 @@ export default function Page() {
                           : closed
                             ? `Request ${request.request_status.toLowerCase()}.`
                             : isOwner
-                              ? "You received a request."
+                              ? `${requesterName} sent a request.`
                               : "Request sent. Fingers crossed!"}
                 </h1>
 
@@ -250,22 +254,48 @@ export default function Page() {
                           : closed
                             ? "This request is no longer active."
                             : isOwner
-                              ? `${requesterName} requested your ${item.title}. Review the request in My activity.`
+                              ? `${requesterName} requested your ${item.title}. Review their message and accept or reject the request in My activity.`
                               : `Your message was sent to ${item.seller}. You can chat while you wait for a reply.`}
                 </p>
 
                 <div className="white-card request-summary">
-                    <img
-                        src={item.image}
-                        alt={item.title}
-                    />
+                    <img src={item.image} alt={item.title} />
 
                     <div>
                         <b>{item.title}</b>
                         <strong>{money(item.price)}</strong>
+
                         <small>
-                            {item.seller} · {item.location}
+                            {isOwner
+                                ? `Requested by ${requesterName}`
+                                : `Seller: ${item.seller}`}
                         </small>
+
+                        <small>{item.location}</small>
+                    </div>
+                </div>
+
+                {/* BUG-80: Show who sent the request and their message. */}
+                <div className="info-strip">
+                    <MessageCircle size={18} />
+
+                    <div>
+                        <b>
+                            {isOwner
+                                ? `Message from ${requesterName}`
+                                : `Your message to ${item.seller}`}
+                        </b>
+
+                        <p>
+                            {request.message?.trim() ||
+                                "No message provided."}
+                        </p>
+
+                        {isOwner && (
+                            <small>
+                                Request ID: {request.id}
+                            </small>
+                        )}
                     </div>
                 </div>
 
@@ -328,7 +358,9 @@ export default function Page() {
                         detail={
                             active || done
                                 ? "Pickup agreed"
-                                : "Waiting for owner approval"
+                                : isOwner
+                                  ? "Waiting for your decision"
+                                  : "Waiting for owner approval"
                         }
                     />
 

@@ -4,9 +4,16 @@
 import Link from "next/link";
 import { useState } from "react";
 import {
-    CalendarDays, Check, Circle, Clock3,
-    MessageCircle, Pause, PenLine, Plus
+    CalendarDays,
+    Check,
+    Circle,
+    Clock3,
+    MessageCircle,
+    Pause,
+    PenLine,
+    Plus
 } from "lucide-react";
+
 import styles from "./page.module.css";
 import { BoostControl } from "@/components/listings/BoostControl";
 import { ItemRow } from "@/components/listings/ItemRow";
@@ -17,10 +24,20 @@ import { money } from "@/lib/data";
 import { useMarket } from "@/lib/store";
 import type { Listing, PickupRequest } from "@/types/marketplace";
 
-const tabs = ["Campus pickups", "Completed", "Cancelled", "My listings"] as const;
+const tabs = [
+    "Campus pickups",
+    "Completed",
+    "Cancelled",
+    "My listings"
+] as const;
+
 type ActivityTab = (typeof tabs)[number];
 
-function getRole(request: PickupRequest, listing: Listing, email: string) {
+function getRole(
+    request: PickupRequest,
+    listing: Listing,
+    email: string
+) {
     const address = email.toLowerCase();
 
     return {
@@ -32,6 +49,19 @@ function getRole(request: PickupRequest, listing: Listing, email: string) {
             email && request.requester_email.toLowerCase() === address
         )
     };
+}
+
+// BUG-80: Identify the student who submitted each request.
+function getRequesterName(
+    request: PickupRequest,
+    listing: Listing
+) {
+    const name = request.person?.trim();
+
+    return name &&
+        name.toLowerCase() !== listing.seller.trim().toLowerCase()
+        ? name
+        : "Student requester";
 }
 
 function getHandoverStatus(
@@ -46,12 +76,7 @@ function getHandoverStatus(
     const { owner, requester } = getRole(request, listing, email);
     const ownerConfirmed = Boolean(request.confirmed_by_owner);
     const requesterConfirmed = Boolean(request.confirmed_by_requester);
-
-    const name = request.person?.trim();
-    const requesterName =
-        name && name.toLowerCase() !== listing.seller.toLowerCase()
-            ? name
-            : "requester";
+    const requesterName = getRequesterName(request, listing);
 
     if (ownerConfirmed && requesterConfirmed) {
         return "Both confirmed · Completing handover";
@@ -117,7 +142,9 @@ export default function Page() {
         }
 
         if (tab === "Cancelled") {
-            return ["Cancelled", "Rejected"].includes(request.request_status);
+            return ["Cancelled", "Rejected"].includes(
+                request.request_status
+            );
         }
 
         return ["Pending", "Accepted"].includes(request.request_status);
@@ -151,6 +178,10 @@ export default function Page() {
         ? getHandoverStatus(selected, item, profile.email)
         : "";
 
+    const requesterName = selected && item
+        ? getRequesterName(selected, item)
+        : "";
+
     const performAction = async (
         action: (id: string) => Promise<boolean>
     ) => {
@@ -171,18 +202,22 @@ export default function Page() {
             current="/activity"
             className={`activity-redesign ${styles.page}`}
         >
-            <div className="page-crumb">UMLoop / My activity</div>
+            <div className="page-crumb">
+                UMLoop / My activity
+            </div>
 
             <div className="heading-row">
                 <div>
                     <h1>Your next loop is lined up.</h1>
                     <p>
-                        Track campus pickups and manage your marketplace activity.
+                        Track campus pickups and manage your
+                        marketplace activity.
                     </p>
                 </div>
 
                 <Link className="outline-action" href="/sell">
-                    <Plus size={16} /> New listing
+                    <Plus size={16} />
+                    New listing
                 </Link>
             </div>
 
@@ -212,12 +247,12 @@ export default function Page() {
                         const boostStatus = listing.is_boosted
                             ? "Promoted"
                             : listingTransactions.some(
-                                  tx => tx.status === "Completed"
-                              )
+                                tx => tx.status === "Completed"
+                            )
                               ? "Previously boosted"
                               : listingTransactions.some(
-                                    tx => tx.status === "Pending"
-                                )
+                                  tx => tx.status === "Pending"
+                              )
                                 ? "Boost review pending"
                                 : "Organic listing";
 
@@ -245,7 +280,8 @@ export default function Page() {
                                         href={`/sell/edit/${listing.id}`}
                                         className="outline-action"
                                     >
-                                        <PenLine size={15} /> Edit
+                                        <PenLine size={15} />
+                                        Edit
                                     </Link>
 
                                     <button
@@ -304,6 +340,12 @@ export default function Page() {
 
                             if (!listing) return null;
 
+                            const requestRole = getRole(
+                                request,
+                                listing,
+                                profile.email
+                            );
+
                             return (
                                 <button
                                     key={request.id}
@@ -323,9 +365,11 @@ export default function Page() {
                                             <strong>
                                                 {money(listing.price)}
                                             </strong>
+
                                             <small>
-                                                {listing.condition} ·{" "}
-                                                {listing.seller}
+                                                {requestRole.owner
+                                                    ? `Request from ${getRequesterName(request, listing)}`
+                                                    : `Request to ${listing.seller}`}
                                             </small>
                                         </span>
                                     </div>
@@ -377,20 +421,50 @@ export default function Page() {
 
                                     <span>
                                         <b>{item.title}</b>
-                                        <strong>
-                                            {money(item.price)}
-                                        </strong>
+                                        <strong>{money(item.price)}</strong>
+
                                         <small>
-                                            {item.condition} · {item.seller}
+                                            {role.owner
+                                                ? `Requested by ${requesterName}`
+                                                : `Owner: ${item.seller}`}
                                         </small>
                                     </span>
+                                </div>
+
+                                {/* BUG-80: Show the requester's identity and message. */}
+                                <div className="info-strip">
+                                    <MessageCircle size={18} />
+
+                                    <div>
+                                        <b>
+                                            {role.owner
+                                                ? `Request from ${requesterName}`
+                                                : `Your request to ${item.seller}`}
+                                        </b>
+
+                                        <p>
+                                            {selected.message?.trim() ||
+                                                "No message provided."}
+                                        </p>
+
+                                        {role.owner && (
+                                            <small>
+                                                Request ID: {selected.id}
+                                            </small>
+                                        )}
+                                    </div>
                                 </div>
 
                                 <hr />
 
                                 <div className="activity-step">
                                     <Check size={17} />
-                                    <span>Request sent to {item.seller}</span>
+
+                                    <span>
+                                        {role.owner
+                                            ? `Request received from ${requesterName}`
+                                            : `Request sent to ${item.seller}`}
+                                    </span>
                                 </div>
 
                                 <div className="activity-step">
@@ -408,7 +482,9 @@ export default function Page() {
 
                                     <span>
                                         {pending
-                                            ? "Waiting for owner to accept"
+                                            ? role.owner
+                                                ? "Waiting for your decision"
+                                                : "Waiting for owner to accept"
                                             : closed
                                               ? `Request ${selected.request_status.toLowerCase()}`
                                               : accepted
@@ -434,6 +510,7 @@ export default function Page() {
 
                                 <div className="activity-step">
                                     <Circle size={17} />
+
                                     <span>
                                         Complete · After both students confirm
                                     </span>
@@ -532,8 +609,8 @@ export default function Page() {
 
                                 <p className="aside-muted">
                                     This request is not complete until both
-                                    students confirm. Pending requests do
-                                    not count toward impact.
+                                    students confirm. Pending requests do not
+                                    count toward impact.
                                 </p>
                             </>
                         ) : (
@@ -557,9 +634,8 @@ export default function Page() {
                         <div className="white-card">
                             <h3>Help</h3>
                             <p>
-                                Campus pickups should happen in public
-                                areas. Confirm only after receiving
-                                the item.
+                                Campus pickups should happen in public areas.
+                                Confirm only after receiving the item.
                             </p>
 
                             <Link
