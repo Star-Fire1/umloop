@@ -6,7 +6,7 @@ import recycleStyles from "@/app/recycle/recycle.module.css";
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
     ArrowRight,
     Leaf,
@@ -18,6 +18,9 @@ import {
 } from "lucide-react";
 
 import { useMarket } from "@/lib/store";
+import { marketplaceApi } from "@/lib/api/marketplace";
+import { useApi } from "@/lib/api/http";
+import type { Listing } from "@/types/marketplace";
 import { money } from "@/lib/data";
 import { Avatar } from "@/components/ui/Avatar";
 import { Empty } from "@/components/ui/Empty";
@@ -44,9 +47,64 @@ export default function Page() {
 
     const [selected, setSelected] = useState(0);
 
-    const item = listings.find(listing => listing.id === id);
+    const [fullItem, setFullItem] =
+        useState<Listing | null>(null);
 
-    if (!ready) {
+    const [fullItemId, setFullItemId] =
+        useState<string | null>(null);
+
+    const [loadingPhotos, setLoadingPhotos] =
+        useState(useApi);
+
+    const [photoError, setPhotoError] = useState(false);
+
+    // BUG-83: Load the complete gallery from the listing
+    // detail endpoint. The feed includes only a cover image.
+    useEffect(() => {
+        if (!useApi) return;
+
+        let active = true;
+
+        setLoadingPhotos(true);
+        setPhotoError(false);
+        setFullItem(null);
+        setFullItemId(null);
+        setSelected(0);
+
+        void marketplaceApi
+            .getListing(id)
+            .then(result => {
+                if (!active) return;
+
+                setFullItem(result);
+                setFullItemId(id);
+            })
+            .catch(() => {
+                if (active) {
+                    setPhotoError(true);
+                }
+            })
+            .finally(() => {
+                if (active) {
+                    setLoadingPhotos(false);
+                }
+            });
+
+        return () => {
+            active = false;
+        };
+    }, [id]);
+
+    const feedItem = listings.find(
+        listing => listing.id === id
+    );
+
+    const item =
+        fullItemId === id && fullItem
+            ? fullItem
+            : feedItem;
+
+    if (!ready || (useApi && loadingPhotos)) {
         return (
             <Shell title="Item details" back="/explore">
                 <p>Loading listing...</p>
@@ -62,7 +120,10 @@ export default function Page() {
                     title="This item is not available"
                     subtitle="Browse other items from UM students."
                     action={
-                        <Link href="/explore" className="primary-button">
+                        <Link
+                            href="/explore"
+                            className="primary-button"
+                        >
                             Explore items
                         </Link>
                     }
@@ -71,20 +132,28 @@ export default function Page() {
         );
     }
 
-    const photos = item.images?.length
-        ? item.images
-        : [
-              item.image,
-              item.id === "calculus"
-                  ? "/images/books-detail.jpg"
-                  : item.id === "lamp"
-                    ? "/images/lamp-detail.jpg"
-                    : item.image
-          ];
+    // BUG-83: Never create fake gallery photos.
+    // Remove duplicate URLs from existing photo data.
+    const photos = [
+        ...new Set(
+            (
+                item.images?.length
+                    ? item.images
+                    : [item.image]
+            ).filter(Boolean)
+        )
+    ];
+
+    const activePhoto = Math.min(
+        selected,
+        Math.max(0, photos.length - 1)
+    );
 
     const available =
-        item.status === "Available" && !item.is_paused;
+        item.status === "Available" &&
+        !item.is_paused;
 
+    // BUG-58: Identify the listing owner.
     const isOwner = Boolean(
         item.owner ||
         (
@@ -95,6 +164,7 @@ export default function Page() {
         )
     );
 
+    // BUG-04: Identify the accepted requester.
     const reservedForYou =
         item.status === "Reserved" &&
         requests.some(request =>
@@ -135,7 +205,9 @@ export default function Page() {
 
             inform("Item link copied.");
         } catch {
-            inform("Copy the page URL to share this item.");
+            inform(
+                "Copy the page URL to share this item."
+            );
         }
     };
 
@@ -162,6 +234,7 @@ export default function Page() {
             <div className="heading-row detail-heading">
                 <div>
                     <h1>{item.title}</h1>
+
                     <p>
                         Explore / {item.category} / {item.title}
                     </p>
@@ -185,16 +258,26 @@ export default function Page() {
                 <section className="details-gallery">
                     <div className="detail-photo">
                         <img
-                            src={photos[selected]}
+                            src={photos[activePhoto]}
                             alt={item.title}
                         />
 
                         <span className="photo-count">
-                            {selected + 1} / {photos.length}
+                            {activePhoto + 1} / {photos.length}
                             {" · "}
                             Seller photos
                         </span>
                     </div>
+
+                    {photoError && (
+                        <p
+                            className="aside-muted"
+                            role="status"
+                        >
+                            Could not load the full photo gallery.
+                            Only the cover photo may be shown.
+                        </p>
+                    )}
 
                     <div className="thumbnail-row">
                         {photos.map((photo, index) => (
@@ -203,17 +286,21 @@ export default function Page() {
                                 type="button"
                                 aria-label={`View photo ${index + 1}`}
                                 className={
-                                    selected === index
+                                    activePhoto === index
                                         ? "selected"
                                         : ""
                                 }
-                                onClick={() => setSelected(index)}
+                                onClick={() =>
+                                    setSelected(index)
+                                }
                             >
                                 <img src={photo} alt="" />
                             </button>
                         ))}
 
-                        <span>Item · Detail views</span>
+                        <span>
+                            Item · Detail views
+                        </span>
                     </div>
 
                     <div className="white-card detail-description-card">
@@ -243,7 +330,9 @@ export default function Page() {
                         <ShieldCheck size={17} />
 
                         <div>
-                            <b>Request first. Meet safely.</b>
+                            <b>
+                                Request first. Meet safely.
+                            </b>
 
                             <p>
                                 Inspect the item at a public
@@ -296,6 +385,7 @@ export default function Page() {
                         <hr />
 
                         <h4>Campus pickup</h4>
+
                         <p>{item.location}</p>
 
                         <p className="aside-muted">
@@ -365,9 +455,8 @@ export default function Page() {
                         </small>
                     </div>
 
-                    {/* BUG-70: Only show the recycling box on
-                        Recyclable listings, directly below the
-                        purchase panel. */}
+                    {/* BUG-70: Show this box only if the
+                        listing is marked Recyclable. */}
                     {item.reuse_category === "Recyclable" && (
                         <section
                             className={recycleStyles.recyclingNote}

@@ -8,7 +8,6 @@ import type {
     Wanted
 } from "@/types/marketplace";
 
-// Convert local photo previews into uploaded image URLs.
 async function uploadImage(image: string): Promise<string> {
     if (!image.startsWith("data:")) return image;
 
@@ -29,14 +28,7 @@ async function uploadImage(image: string): Promise<string> {
     return uploaded.url;
 }
 
-// BUG-82: Fetch every available page of listings.
-//
-// The backend returns 20 listings by default.
-// It allows up to 30 listings per request.
-//
-// Fetch pages until all visible listings have been loaded.
-// The current backend has an overall 500-record fetch cap.
-
+// BUG-82: Fetch all available listing pages.
 const LISTINGS_PAGE_SIZE = 30;
 const MAX_LISTINGS_FETCH = 500;
 
@@ -53,8 +45,6 @@ async function getAllListings(): Promise<Listing[]> {
             `/listings?limit=${LISTINGS_PAGE_SIZE}&offset=${offset}`
         );
 
-        // Prevent duplicates if a listing changes position
-        // while the pages are being loaded.
         for (const listing of page) {
             if (!seen.has(listing.id)) {
                 seen.add(listing.id);
@@ -62,7 +52,6 @@ async function getAllListings(): Promise<Listing[]> {
             }
         }
 
-        // Fewer than 30 listings means this is the last page.
         if (page.length < LISTINGS_PAGE_SIZE) {
             break;
         }
@@ -71,7 +60,6 @@ async function getAllListings(): Promise<Listing[]> {
     return all;
 }
 
-// These calls share the HTTP helper and backend URL.
 export const marketplaceApi = {
     getProfile: () =>
         apiRequest<Profile>("/me"),
@@ -82,10 +70,14 @@ export const marketplaceApi = {
             body: jsonBody(input)
         }),
 
-    // BUG-82: Load all available listing pages.
     getListings: getAllListings,
 
-    // Upload photos first, then submit listing details.
+    // BUG-83: Get the complete photo array for one listing.
+    getListing: (id: string) =>
+        apiRequest<Listing>(
+            `/listings/${encodeURIComponent(id)}`
+        ),
+
     createListing: async (input: Listing) => {
         const images = await Promise.all(
             (
@@ -189,7 +181,6 @@ export const marketplaceApi = {
             { method: "POST" }
         ),
 
-    // The backend assigns the requester.
     createRequest: (input: PickupRequest) =>
         apiRequest<PickupRequest>("/requests", {
             method: "POST",
