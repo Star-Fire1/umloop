@@ -608,7 +608,7 @@ function retrieveIntent(queryText: string) {
   ];
   const umloopDonateKeywords = [
     "donate", "give away",
-    "derma",
+    "derma", "menderma",
     "捐", "捐赠"
   ];
   const listPostContextKeywords = ["umloop", "selling", "donating", "item", "items"];
@@ -628,7 +628,7 @@ function retrieveIntent(queryText: string) {
 
   const umloopListPhraseRegexes = [
     /\blisting\s+(?:my|old|used|wearable|clothes?|clothing|an?\s+item|items?|on\s+umloop)\b/i,
-    /senaraikan\s+(?:barang|barangan|pakaian|baju|kasut|di\s+umloop)/i,
+    /\b(?:senarai|senaraikan|menyenaraikan|siar|menyiarkan)\s+(?:barang|barangan|pakaian|baju|kasut|di\s+umloop)\b/i,
     /发布(?:物品|商品|旧衣|衣服|书|教材|鞋子|二手)/,
   ];
   const insteadOfRecycleKeywords = [
@@ -685,7 +685,7 @@ function retrieveIntent(queryText: string) {
   // Priority 6: Live Inventory query (BUG-32 — guarded so Kloth queries don't trigger Firestore reads)
   const inventoryKeywords = [
     "available item", "available items", "what item", "what items", "selling", "for sale",
-    "calculator", "stock", "buy", "listing", "listings", "list the items",
+    "calculator", "stock", "buy", "listing", "listings",
     "ada barang", "senarai barang",
     "有什么商品", "有什么物品", "在售", "库存"
   ];
