@@ -1960,10 +1960,18 @@ async function handleRequest(
         const isOwner = Boolean(
           viewerEmail && d.owner_email?.toLowerCase() === viewerEmail.toLowerCase()
         );
+        const isReservedForSignedIn = Boolean(
+          session && d.status === "Reserved" && !d.is_paused
+        );
         const isViewerRequested =
           d.status !== "Removed" && viewerRequestedIds.has(docSnap.id);
 
-        if ((d.status === "Available" && !d.is_paused) || isOwner || isViewerRequested) {
+        if (
+          (d.status === "Available" && !d.is_paused) ||
+          isOwner ||
+          isViewerRequested ||
+          isReservedForSignedIn
+        ) {
           if (categoryFilter && d.category !== categoryFilter) return;
           if (typeFilter && d.type !== typeFilter) return;
           if (searchFilter) {
