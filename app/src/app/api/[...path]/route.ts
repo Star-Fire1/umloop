@@ -187,7 +187,7 @@ const ALLOWED_STUDY_YEARS_MAP: Record<string, string> = {
   "year 3": "Year 3",
   "year 4": "Year 4",
   "year 5": "Year 5",
-  master: "Master",
+  master: "Master's",
   "master's": "Master's",
   masters: "Master's",
   postgraduate: "Postgraduate",
@@ -354,7 +354,7 @@ function parseStudyYear(
     return {
       ok: false,
       message:
-        "Invalid year of study. Allowed values: Foundation, Year 1–Year 5, Master, Postgraduate, PhD.",
+        "Invalid year of study. Allowed values: Foundation, Year 1–Year 5, Master's, Postgraduate, PhD.",
     };
   }
   return { ok: true, value: canonical };
@@ -938,7 +938,7 @@ async function getAuthenticatedProfile(req: NextRequest): Promise<Profile | null
         name: String(data.name || decoded.name || email.split("@")[0]),
         email,
         faculty: String(data.faculty || "Faculty of Computer Science & IT"),
-        year: String(data.year || "Year 2"),
+        year: String(data.year || ""),
         pickup: String(data.pickup || "Central Library"),
         verified: true,
         loggedIn: true,
@@ -973,7 +973,7 @@ async function getAuthenticatedProfile(req: NextRequest): Promise<Profile | null
     name: String(data.name || verifiedToken.email.split("@")[0]),
     email: verifiedToken.email,
     faculty: String(data.faculty || "Faculty of Computer Science & IT"),
-    year: String(data.year || "Year 2"),
+    year: String(data.year || ""),
     pickup: String(data.pickup || "Central Library"),
     verified: Boolean(data.verified),
     loggedIn: true,
@@ -1574,7 +1574,7 @@ async function handleRequest(
           faculty:
             facultyRes.value ||
             String(existing.faculty || "Faculty of Computer Science & IT"),
-          year: yearRes.value || String(existing.year || "Year 2"),
+          year: yearRes.value || String(existing.year || ""),
           pickup: pickupRes.value || String(existing.pickup || "Central Library"),
           verified: true,
           loggedIn: true,
@@ -3713,7 +3713,7 @@ async function handleRequest(
 
       const facultyRes = parseSafeText(body.faculty, "Faculty", { maxLen: 100 });
       if (!facultyRes.ok) return errorResponse(req, facultyRes.message, 400);
-      const yearRes = parseSafeText(body.year, "Year", { maxLen: 30 });
+      const yearRes = parseStudyYear(body.year);
       if (!yearRes.ok) return errorResponse(req, yearRes.message, 400);
       const locationRes = parseSafeText(body.location, "Location", { maxLen: 120 });
       if (!locationRes.ok) return errorResponse(req, locationRes.message, 400);
@@ -3731,7 +3731,7 @@ async function handleRequest(
         budget,
         donation,
         faculty: facultyRes.value || session.faculty || "Faculty of Computer Science & IT",
-        year: yearRes.value || session.year || "Year 2",
+        year: yearRes.value || session.year || "",
         posted: "Just now",
         location: locationRes.value || session.pickup || "Central Library",
         description: descriptionRes.value,
