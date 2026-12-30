@@ -4,13 +4,13 @@
 import crypto from "crypto";
 import nodemailer from "nodemailer";
 import { NextRequest, NextResponse } from "next/server";
-import { FieldValue, FieldPath } from "firebase-admin/firestore";
+import { FieldValue, FieldPath, type Transaction } from "firebase-admin/firestore";
 import { adminAuth, adminDb } from "../../../backend/firebaseAdmin";
 
 export const runtime = "nodejs";
 
 export interface Profile {
-  uid?: string;
+  uid: string;
   name: string;
   email: string;
   faculty: string;
@@ -24,6 +24,7 @@ interface StoredListing {
   id: string;
   title: string;
   price: number;
+  quantity?: number;
   type: "sell" | "donate" | "exchange";
   category: "Books" | "Tech" | "Fashion" | "Dorm" | "Textile";
   reuse_category: "Exchange" | "Donation" | "Affordable Resale" | "Recyclable";
@@ -38,6 +39,7 @@ interface StoredListing {
   condition: string;
   image: string;
   images: string[];
+  thumbnail?: string;
   seller: string;
   location: string;
   description: string;
@@ -50,6 +52,7 @@ export interface PickupRequest {
   listingId?: string;
   listing_id?: string;
   listing_title?: string;
+  quantity?: number;
   owner_uid?: string | null;
   owner_email: string;
   owner_name?: string;
@@ -131,6 +134,17 @@ export interface BoostTransaction {
   rejectReason?: string | null;
 }
 
+interface StoredNotification {
+  id: string;
+  recipientUid: string;
+  type: string;
+  title: string;
+  message: string;
+  timestamp: string;
+  read: boolean;
+  listingId: string | null;
+}
+
 type JsonObject = Record<string, unknown>;
 
 const ALLOWED_CATEGORIES = ["Books", "Tech", "Fashion", "Dorm", "Textile"] as const;
@@ -149,6 +163,8 @@ const MAX_IMAGE_BYTES = 700 * 1024; // Aligns single-upload cap with Firestore 1
 const MAX_IMAGES_PER_LISTING = 6;
 const MAX_LISTING_DOC_BYTES = 950 * 1024; // Safety headroom under Firestore's 1 MiB limit
 const MAX_JSON_BODY_BYTES = 1536 * 1024; // 1.5 MiB cap on incoming JSON payloads
+const MAX_THUMBNAIL_BYTES = 30 * 1024; // Target ~30 KB raw thumbnail bytes (~40 KB base64)
+const MAX_THUMBNAIL_DIMENSION = 400;
 const MAX_SAVED_ITEMS = 200;
 const MAX_MESSAGES_PER_THREAD = 500;
 const MAX_THREAD_DOC_BYTES = 950 * 1024;
@@ -157,6 +173,9 @@ const DEFAULT_LISTINGS_PAGE_LIMIT = 20;
 const MAX_LISTINGS_PAGE_LIMIT = 30;
 const MAX_WANTED_FETCH = 500;
 const MAX_TRANSACTIONS_FETCH = 200;
+const DEFAULT_NOTIFICATIONS_LIMIT = 50;
+const MAX_NOTIFICATIONS_LIMIT = 100;
+const FIRESTORE_GET_ALL_CHUNK = 100;
 
 const MAX_PRICE_MYR = 10000;
 const BOOST_PRICE_MYR = Number(process.env.BOOST_PRICE_MYR || "5") || 5;
@@ -498,6 +517,80 @@ function sniffImageMime(buf: Buffer): string | null {
   return null;
 }
 
+// BUG-56 Option A: Generate a ~30 KB WebP thumbnail strictly from validated base64 data URLs.
+// Never fetch arbitrary external https:// URLs to prevent SSRF.
+async function generateThumbnailDataUrl(source: string): Promise<string | null> {
+  const trimmed = source.trim();
+  if (!trimmed.startsWith("data:")) {
+    return null;
+  }
+  const match = /^data:image\/(jpeg|png|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(trimmed);
+  if (!match) {
+    return null;
+  }
+
+  const inputBuffer = Buffer.from(match[2], "base64");
+  if (inputBuffer.byteLength === 0 || inputBuffer.byteLength > MAX_IMAGE_BYTES) {
+    return null;
+  }
+  if (!sniffImageMime(inputBuffer)) {
+    throw new Error("INVALID_IMAGE_DATA");
+  }
+
+  // Install `sharp` in app/package.json to enable server-side thumbnail compression.
+  let sharpModule: typeof import("sharp") | null = null;
+  try {
+    const loaded = await import("sharp");
+    sharpModule = loaded.default ?? (loaded as unknown as typeof import("sharp"));
+  } catch (err) {
+    console.warn(
+      "[UMLoop Thumbnail] 'sharp' is not available; skipping thumbnail generation.",
+      err
+    );
+    return null;
+  }
+
+  const attempts: Array<{ maxDim: number; quality: number }> = [
+    { maxDim: MAX_THUMBNAIL_DIMENSION, quality: 72 },
+    { maxDim: MAX_THUMBNAIL_DIMENSION, quality: 65 },
+    { maxDim: 320, quality: 60 },
+    { maxDim: 260, quality: 55 },
+  ];
+
+  let out: Buffer | null = null;
+  try {
+    for (const { maxDim, quality } of attempts) {
+      const candidate = await sharpModule(inputBuffer, { failOn: "none" })
+        .rotate()
+        .resize({
+          width: maxDim,
+          height: maxDim,
+          fit: "inside",
+          withoutEnlargement: true,
+        })
+        .webp({ quality })
+        .toBuffer();
+      out = candidate;
+      if (candidate.byteLength <= MAX_THUMBNAIL_BYTES) {
+        break;
+      }
+    }
+  } catch (err) {
+    console.error("[UMLoop Thumbnail] Failed to generate listing thumbnail:", err);
+    throw new Error("INVALID_IMAGE_DATA");
+  }
+
+  if (!out || out.byteLength === 0) {
+    throw new Error("INVALID_IMAGE_DATA");
+  }
+  // Skip storing a thumbnail when WebP ends up larger than the original image
+  if (out.byteLength >= inputBuffer.byteLength) {
+    return null;
+  }
+
+  return `data:image/webp;base64,${out.toString("base64")}`;
+}
+
 function isBoostActive(listing: Partial<StoredListing>, nowMs = Date.now()): boolean {
   if (!listing.is_boosted || !listing.boosted_until) return false;
   const untilMs = Date.parse(listing.boosted_until);
@@ -730,6 +823,96 @@ function setSessionCookie(req: NextRequest, res: NextResponse, token: string) {
   });
 }
 
+// BUG-86: Validate stored UID values (non-empty string without "@")
+function savedUid(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.includes("@")) return undefined;
+  return trimmed;
+}
+
+// BUG-86: Reuse existing Firebase Auth UID when available; otherwise generate a plain UUID
+async function initialProfileUid(email: string): Promise<string> {
+  const normalized = email.trim().toLowerCase();
+  try {
+    const userRecord = await adminAuth.getUserByEmail(normalized);
+    const authUid = savedUid(userRecord.uid);
+    if (authUid) return authUid;
+  } catch (err: unknown) {
+    const code =
+      err && typeof err === "object" && "code" in err
+        ? String((err as { code?: unknown }).code || "")
+        : "";
+    if (code !== "auth/user-not-found" && code !== "auth/configuration-not-found") {
+      throw err;
+    }
+  }
+  return crypto.randomUUID();
+}
+
+// BUG-86: Call only after all other tx.get() calls in the transaction have completed
+async function ensureProfileUid(
+  tx: Transaction,
+  email: string,
+  verifiedUid?: string
+): Promise<string | undefined> {
+  const key = email.trim().toLowerCase();
+  if (!key || !isValidFirestoreDocId(key)) return undefined;
+
+  const ref = adminDb.collection("profiles").doc(key);
+  const snap = await tx.get(ref);
+  const data = snap.exists ? snap.data() || {} : {};
+  const existingUid = savedUid(data.uid);
+  if (existingUid) return existingUid;
+
+  const safeVerifiedUid = savedUid(verifiedUid);
+  if (!snap.exists && !safeVerifiedUid) return undefined;
+
+  const uid = safeVerifiedUid ?? (await initialProfileUid(key));
+  tx.set(ref, { uid }, { merge: true });
+  return uid;
+}
+
+// BUG-81: Batch-resolve seller_uid for legacy listings whose owner_uid is missing
+async function resolveSellerUidsByEmail(
+  items: Array<Partial<StoredListing>>
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  const missingEmails = new Set<string>();
+
+  for (const item of items) {
+    if (savedUid(item.owner_uid)) continue;
+    const ownerEmail = String(item.owner_email || "").trim().toLowerCase();
+    if (ownerEmail && isValidFirestoreDocId(ownerEmail)) {
+      missingEmails.add(ownerEmail);
+    }
+  }
+
+  const emailList = Array.from(missingEmails);
+  for (let i = 0; i < emailList.length; i += FIRESTORE_GET_ALL_CHUNK) {
+    const chunk = emailList.slice(i, i + FIRESTORE_GET_ALL_CHUNK);
+    const refs = chunk.map((email) => adminDb.collection("profiles").doc(email));
+    const snaps = await adminDb.getAll(...refs);
+    for (const snap of snaps) {
+      if (!snap.exists) continue;
+      const uid = savedUid(snap.data()?.uid);
+      if (uid) {
+        map.set(snap.id.toLowerCase(), uid);
+      }
+    }
+  }
+
+  return map;
+}
+
+function getFirestoreErrorCode(err: unknown): number | string | null {
+  if (err && typeof err === "object" && "code" in err) {
+    const raw = (err as { code?: unknown }).code;
+    if (typeof raw === "number" || typeof raw === "string") return raw;
+  }
+  return null;
+}
+
 // Resolve authenticated caller from either Firebase ID Token (Bearer) or signed HTTP-only session cookie
 async function getAuthenticatedProfile(req: NextRequest): Promise<Profile | null> {
   const authHeader = req.headers.get("authorization");
@@ -742,8 +925,15 @@ async function getAuthenticatedProfile(req: NextRequest): Promise<Profile | null
 
       const snap = await adminDb.collection("profiles").doc(email).get();
       const data = snap.exists ? snap.data() || {} : {};
+      const resolvedUid =
+        savedUid(data.uid) ??
+        (await adminDb.runTransaction((tx) =>
+          ensureProfileUid(tx, email, decoded.uid)
+        ));
+      if (!resolvedUid) return null;
+
       return {
-        uid: decoded.uid,
+        uid: resolvedUid,
         name: String(data.name || decoded.name || email.split("@")[0]),
         email,
         faculty: String(data.faculty || "Faculty of Computer Science & IT"),
@@ -772,16 +962,10 @@ async function getAuthenticatedProfile(req: NextRequest): Promise<Profile | null
     return null;
   }
 
-  let resolvedUid: string | undefined =
-    typeof data.uid === "string" && data.uid ? data.uid : undefined;
-  if (!resolvedUid) {
-    try {
-      const userRecord = await adminAuth.getUserByEmail(verifiedToken.email);
-      resolvedUid = userRecord.uid;
-    } catch {
-      resolvedUid = undefined;
-    }
-  }
+  const resolvedUid =
+    savedUid(data.uid) ??
+    (await adminDb.runTransaction((tx) => ensureProfileUid(tx, verifiedToken.email)));
+  if (!resolvedUid) return null;
 
   return {
     uid: resolvedUid,
@@ -953,7 +1137,7 @@ function isListingOwner(listing: Partial<StoredListing>, session: Profile): bool
 function toPublicListing(
   listing: Partial<StoredListing> & { id: string; owner_uid?: string | null },
   viewerEmail: string | null,
-  options: { feedMode?: boolean } = {}
+  options: { feedMode?: boolean; resolvedOwnerUid?: string | null } = {}
 ) {
   const rawCat = String(listing.category || "Books");
   const isUiCategory = (ALLOWED_CATEGORIES as readonly string[]).includes(rawCat);
@@ -973,6 +1157,7 @@ function toPublicListing(
 
   const ownerEmail = String(listing.owner_email || "");
   const activeBoost = isBoostActive(listing);
+  const sellerUid = savedUid(listing.owner_uid) ?? savedUid(options.resolvedOwnerUid) ?? null;
 
   return {
     id: listing.id,
@@ -996,8 +1181,9 @@ function toPublicListing(
     owner: Boolean(
       viewerEmail && ownerEmail && ownerEmail.toLowerCase() === viewerEmail.toLowerCase()
     ),
+    seller_uid: sellerUid,
     condition: String(listing.condition || "Good"),
-    image: images[0],
+    image: options.feedMode ? listing.thumbnail || images[0] : images[0],
     images: options.feedMode ? [] : images,
     seller: String(listing.seller || "Verified UM student"),
     location: String(listing.location || "Central Library"),
@@ -1007,7 +1193,7 @@ function toPublicListing(
   };
 }
 
-// BUG-07: Never expose the counterparty's email or UID in request payloads
+// BUG-07 & BUG-73: Never expose the counterparty's email or UID in request payloads
 function toPublicRequest(reqRecord: PickupRequest, viewerEmail: string) {
   const viewerLower = viewerEmail.toLowerCase();
   const isOwner = Boolean(
@@ -1062,6 +1248,38 @@ function toPublicTransaction(tx: BoostTransaction) {
     boostedUntil: publicTx.boostedUntil ?? null,
     reviewedAt: publicTx.reviewedAt ?? null,
     rejectReason: publicTx.rejectReason ?? null,
+  };
+}
+
+function buildNotificationRecord(params: {
+  recipientUid: string;
+  type: string;
+  title: string;
+  message: string;
+  timestamp: string;
+  listingId?: string | null;
+}): StoredNotification {
+  return {
+    id: crypto.randomUUID(),
+    recipientUid: params.recipientUid,
+    type: params.type,
+    title: params.title,
+    message: params.message,
+    timestamp: params.timestamp,
+    read: false,
+    listingId: params.listingId ?? null,
+  };
+}
+
+function toPublicNotification(notif: StoredNotification) {
+  return {
+    id: notif.id,
+    type: String(notif.type || ""),
+    title: String(notif.title || ""),
+    message: String(notif.message || ""),
+    timestamp: toIsoOrNull(notif.timestamp) || "",
+    read: Boolean(notif.read),
+    listingId: notif.listingId ?? null,
   };
 }
 
@@ -1300,12 +1518,20 @@ async function handleRequest(
         ]);
 
         if (!otpSnap.exists) {
-          return { ok: false as const, status: 400, message: "No verification code requested for this email." };
+          return {
+            ok: false as const,
+            status: 400,
+            message: "No verification code requested for this email.",
+          };
         }
 
         const otpData = otpSnap.data() || {};
         if (otpData.used) {
-          return { ok: false as const, status: 400, message: "This verification code has already been used." };
+          return {
+            ok: false as const,
+            status: 400,
+            message: "This verification code has already been used.",
+          };
         }
         if (now > Number(otpData.expiresAt || 0)) {
           return {
@@ -1336,17 +1562,12 @@ async function handleRequest(
           return { ok: false as const, status: 401, message: "Incorrect verification code." };
         }
 
-        tx.update(otpRef, {
-          used: true,
-          codeHash: FieldValue.delete(),
-          code: FieldValue.delete(),
-        });
-
         const existing = profileSnap.exists ? profileSnap.data() || {} : {};
         const nextSessionVersion = Number(existing.sessionVersion || 0) + 1;
+        const uid = savedUid(existing.uid) ?? (await initialProfileUid(email));
 
         const profile: Profile = {
-          ...(typeof existing.uid === "string" && existing.uid ? { uid: existing.uid } : {}),
+          uid,
           name: nameRes.value || String(existing.name || email.split("@")[0]),
           email,
           faculty:
@@ -1357,6 +1578,12 @@ async function handleRequest(
           verified: true,
           loggedIn: true,
         };
+
+        tx.update(otpRef, {
+          used: true,
+          codeHash: FieldValue.delete(),
+          code: FieldValue.delete(),
+        });
 
         tx.set(
           profileRef,
@@ -1407,6 +1634,65 @@ async function handleRequest(
       return withCors(req, res);
     }
 
+    // BUG-81: Public student profile lookup by plain UUID (never exposes email or pickup)
+    if (method === "GET" && segments.length === 2 && segments[0] === "public-profile") {
+      const uid = decodePathId(segments[1]);
+      if (!uid || uid.includes("@") || !/^[A-Za-z0-9-]+$/.test(uid)) {
+        return errorResponse(req, "Profile not found.", 404);
+      }
+
+      const snap = await adminDb
+        .collection("profiles")
+        .where("uid", "==", uid)
+        .limit(1)
+        .get();
+      if (snap.empty) {
+        return errorResponse(req, "Profile not found.", 404);
+      }
+
+      const profDoc = snap.docs[0];
+      const profData = profDoc.data() || {};
+      const ownerEmail = profDoc.id.toLowerCase();
+
+      const listingsSnap = await adminDb
+        .collection("listings")
+        .where("owner_email", "==", ownerEmail)
+        .get();
+      let listingCount = 0;
+      listingsSnap.forEach((docSnap) => {
+        const l = docSnap.data() as Partial<StoredListing>;
+        if (l.status === "Available" && !l.is_paused) {
+          listingCount += 1;
+        }
+      });
+
+      const avatarUrl =
+        typeof profData.avatar_url === "string" && profData.avatar_url.trim()
+          ? profData.avatar_url.trim()
+          : null;
+      const bio =
+        typeof profData.bio === "string" && profData.bio.trim()
+          ? profData.bio.trim()
+          : null;
+
+      return withCors(
+        req,
+        NextResponse.json(
+          {
+            uid: savedUid(profData.uid) ?? uid,
+            name: String(profData.name || "UM student"),
+            faculty: String(profData.faculty || ""),
+            year: String(profData.year || ""),
+            verified: Boolean(profData.verified),
+            avatar_url: avatarUrl,
+            bio,
+            listing_count: listingCount,
+          },
+          { status: 200 }
+        )
+      );
+    }
+
     const session = await getAuthenticatedProfile(req);
 
     if (routePath === "/me") {
@@ -1440,7 +1726,7 @@ async function handleRequest(
           ? parseSafeText(body.pickup, "Pickup location", { maxLen: 120, required: true })
           : { ok: true as const, value: session.pickup };
         if (!pickupRes.ok) return errorResponse(req, pickupRes.message, 400);
-          
+
         const updated: Profile = {
           ...session,
           name: nameRes.value,
@@ -1475,6 +1761,65 @@ async function handleRequest(
           : [];
       const ids = rawIds.filter((id): id is string => typeof id === "string");
       return withCors(req, NextResponse.json(ids, { status: 200 }));
+    }
+
+    // BUG-82: Hydrated saved listings endpoint (placed before /me/saved/:id)
+    if (method === "GET" && routePath === "/me/saved/listings") {
+      if (!session) return errorResponse(req, "Authentication required.", 401);
+      if (!session.verified || !isValidUmEmail(session.email)) {
+        return errorResponse(req, "Forbidden: Verified @siswa.um.edu.my email required.", 403);
+      }
+
+      const { limit, offset } = parsePaginationParams(
+        req.nextUrl.searchParams,
+        MAX_LISTINGS_PAGE_LIMIT,
+        DEFAULT_LISTINGS_PAGE_LIMIT
+      );
+
+      const savedSnap = await adminDb.collection("saved_items").doc(session.email).get();
+      const rawIds: unknown[] =
+        savedSnap.exists && Array.isArray(savedSnap.data()?.listingIds)
+          ? savedSnap.data()?.listingIds
+          : [];
+
+      const uniqueIds: string[] = [];
+      const seen = new Set<string>();
+      for (const id of rawIds) {
+        if (typeof id !== "string") continue;
+        const trimmed = id.trim();
+        if (!isValidFirestoreDocId(trimmed) || seen.has(trimmed)) continue;
+        seen.add(trimmed);
+        uniqueIds.push(trimmed);
+      }
+
+      const items: Array<Partial<StoredListing> & { id: string }> = [];
+      for (let i = 0; i < uniqueIds.length; i += FIRESTORE_GET_ALL_CHUNK) {
+        const chunk = uniqueIds.slice(i, i + FIRESTORE_GET_ALL_CHUNK);
+        const refs = chunk.map((id) => adminDb.collection("listings").doc(id));
+        const snaps = await adminDb.getAll(...refs);
+        for (const snap of snaps) {
+          if (!snap.exists) continue;
+          const d = snap.data() as Partial<StoredListing>;
+          if (d.status === "Removed" && !isListingOwner(d, session)) continue;
+          items.push({ ...d, id: snap.id });
+        }
+      }
+
+      const pageItems = items.slice(offset, offset + limit);
+      const sellerUidMap = await resolveSellerUidsByEmail(pageItems);
+
+      const res = NextResponse.json(
+        pageItems.map((item) => {
+          const ownerEmail = String(item.owner_email || "").trim().toLowerCase();
+          return toPublicListing(item, session.email, {
+            feedMode: true,
+            resolvedOwnerUid: sellerUidMap.get(ownerEmail) ?? null,
+          });
+        }),
+        { status: 200 }
+      );
+      res.headers.set("X-Total-Count", String(items.length));
+      return withCors(req, res);
     }
 
     if (segments.length === 3 && segments[0] === "me" && segments[1] === "saved") {
@@ -1638,11 +1983,62 @@ async function handleRequest(
       });
 
       const pageItems = items.slice(offset, offset + limit);
+      const sellerUidMap = await resolveSellerUidsByEmail(pageItems);
+
       const res = NextResponse.json(
-        pageItems.map((item) => toPublicListing(item, viewerEmail, { feedMode: true })),
+        pageItems.map((item) => {
+          const ownerEmail = String(item.owner_email || "").trim().toLowerCase();
+          return toPublicListing(item, viewerEmail, {
+            feedMode: true,
+            resolvedOwnerUid: sellerUidMap.get(ownerEmail) ?? null,
+          });
+        }),
         { status: 200 }
       );
       res.headers.set("X-Total-Count", String(items.length));
+      return withCors(req, res);
+    }
+
+    // BUG-82: Seller's own listings across all statuses (placed before /listings/:id)
+    if (method === "GET" && routePath === "/listings/mine") {
+      if (!session) return errorResponse(req, "Authentication required.", 401);
+      if (!session.verified || !isValidUmEmail(session.email)) {
+        return errorResponse(req, "Forbidden: Verified @siswa.um.edu.my email required.", 403);
+      }
+
+      const { limit, offset } = parsePaginationParams(
+        req.nextUrl.searchParams,
+        MAX_LISTINGS_PAGE_LIMIT,
+        DEFAULT_LISTINGS_PAGE_LIMIT
+      );
+
+      const snap = await adminDb
+        .collection("listings")
+        .where("owner_email", "==", session.email.toLowerCase())
+        .get();
+
+      const allItems: Array<Partial<StoredListing> & { id: string }> = snap.docs
+        .map((docSnap) => ({
+          ...(docSnap.data() as Partial<StoredListing>),
+          id: docSnap.id,
+        }))
+        .sort((a, b) => {
+          const tA = a.created_at ? Date.parse(a.created_at) || 0 : 0;
+          const tB = b.created_at ? Date.parse(b.created_at) || 0 : 0;
+          return tB - tA;
+        });
+
+      const pageItems = allItems.slice(offset, offset + limit);
+      const res = NextResponse.json(
+        pageItems.map((item) =>
+          toPublicListing(item, session.email, {
+            feedMode: true,
+            resolvedOwnerUid: session.uid,
+          })
+        ),
+        { status: 200 }
+      );
+      res.headers.set("X-Total-Count", String(allItems.length));
       return withCors(req, res);
     }
 
@@ -1656,8 +2052,13 @@ async function handleRequest(
       const d = { ...(snap.data() as Partial<StoredListing>), id: snap.id };
       const viewerEmail = session?.email || null;
       const isOwner = Boolean(session && isListingOwner(d, session));
+      // BUG-04: Signed-in students can view Reserved (non-paused) listings
+      const isReservedForSignedIn = Boolean(
+        session && d.status === "Reserved" && !d.is_paused
+      );
 
-      let isViewerAllowed = (d.status === "Available" && !d.is_paused) || isOwner;
+      let isViewerAllowed =
+        (d.status === "Available" && !d.is_paused) || isOwner || isReservedForSignedIn;
       if (!isViewerAllowed && session && d.status !== "Removed") {
         const [r1, r2] = await Promise.all([
           adminDb
@@ -1682,7 +2083,18 @@ async function handleRequest(
         return errorResponse(req, "Listing not found.", 404);
       }
 
-      return withCors(req, NextResponse.json(toPublicListing(d, viewerEmail), { status: 200 }));
+      const sellerUidMap = await resolveSellerUidsByEmail([d]);
+      const ownerEmail = String(d.owner_email || "").trim().toLowerCase();
+
+      return withCors(
+        req,
+        NextResponse.json(
+          toPublicListing(d, viewerEmail, {
+            resolvedOwnerUid: sellerUidMap.get(ownerEmail) ?? null,
+          }),
+          { status: 200 }
+        )
+      );
     }
 
     if (method === "POST" && routePath === "/listings") {
@@ -1815,6 +2227,7 @@ async function handleRequest(
         return errorResponse(req, "At least one valid listing image URL is required.", 400);
       }
 
+      const thumbnail = await generateThumbnailDataUrl(imagesArr[0]);
       const id = crypto.randomUUID();
       const newListing: StoredListing = {
         id,
@@ -1828,11 +2241,12 @@ async function handleRequest(
         is_paused: false,
         is_boosted: false,
         boosted_until: null,
-        owner_uid: session.uid || null,
+        owner_uid: session.uid,
         owner_email: session.email,
         condition: conditionRes.value || "Good",
         image: imagesArr[0],
         images: imagesArr,
+        ...(thumbnail ? { thumbnail } : {}),
         seller: session.name || "Verified UM student",
         location: locationRes.value || session.pickup || "Central Library",
         description: descriptionRes.value,
@@ -1851,7 +2265,10 @@ async function handleRequest(
       await adminDb.collection("listings").doc(id).set(newListing);
       return withCors(
         req,
-        NextResponse.json(toPublicListing(newListing, session.email), { status: 201 })
+        NextResponse.json(
+          toPublicListing(newListing, session.email, { resolvedOwnerUid: session.uid }),
+          { status: 201 }
+        )
       );
     }
 
@@ -1960,6 +2377,32 @@ async function handleRequest(
 
       const listingRef = adminDb.collection("listings").doc(listingId);
 
+      // BUG-56: Pre-check and compute thumbnail outside the transaction to avoid CPU work on retries
+      let precomputedCover: string | null = null;
+      let precomputedThumbnail: string | null = null;
+      const preSnap = await listingRef.get();
+      if (!preSnap.exists) return errorResponse(req, "Listing not found.", 404);
+      const preData = preSnap.data() as Partial<StoredListing>;
+      if (!isListingOwner(preData, session)) {
+        return errorResponse(req, "You do not have permission to perform this action.", 403);
+      }
+      if (preData.status !== "Completed" && preData.status !== "Removed") {
+        const preExistingImages = Array.isArray(preData.images) ? preData.images : [];
+        const candidateImages = validatedImages
+          ? validatedImages
+          : validatedImage
+          ? [validatedImage, ...preExistingImages.filter((u) => u !== validatedImage)].slice(
+              0,
+              MAX_IMAGES_PER_LISTING
+            )
+          : preExistingImages;
+        const candidateCover = validatedImage ?? candidateImages[0] ?? preData.image ?? "";
+        if (candidateCover && (candidateCover !== preData.image || !preData.thumbnail)) {
+          precomputedCover = candidateCover;
+          precomputedThumbnail = await generateThumbnailDataUrl(candidateCover);
+        }
+      }
+
       // Atomic transaction + selective tx.update so concurrent reservation status is never overwritten
       const updated = await adminDb.runTransaction(async (tx) => {
         const snap = await tx.get(listingRef);
@@ -2039,9 +2482,18 @@ async function handleRequest(
         const nextIsTest =
           Boolean(existing.is_test) ||
           resolveIsTestFlag(body.is_test, session.email, existing.owner_email);
+        const nextOwnerUid = savedUid(existing.owner_uid) ?? session.uid;
+
+        const coverChanged = nextImage !== existing.image;
+        const shouldApplyThumbnail =
+          (coverChanged || !existing.thumbnail) && precomputedCover === nextImage;
+        const nextThumbnail = shouldApplyThumbnail
+          ? precomputedThumbnail ?? undefined
+          : existing.thumbnail;
 
         const merged: StoredListing = {
           ...existing,
+          owner_uid: nextOwnerUid,
           title: nextTitle,
           type: nextType,
           price: nextPrice,
@@ -2056,12 +2508,18 @@ async function handleRequest(
           is_paused: nextPaused,
           is_test: nextIsTest,
         };
+        if (nextThumbnail) {
+          merged.thumbnail = nextThumbnail;
+        } else {
+          delete merged.thumbnail;
+        }
 
         if (Buffer.byteLength(JSON.stringify(merged), "utf8") > MAX_LISTING_DOC_BYTES) {
           throw new Error("PAYLOAD_TOO_LARGE");
         }
 
-        tx.update(listingRef, {
+        const updatePayload: Record<string, unknown> = {
+          owner_uid: nextOwnerUid,
           title: merged.title,
           type: merged.type,
           price: merged.price,
@@ -2075,14 +2533,22 @@ async function handleRequest(
           tagline: merged.tagline,
           is_paused: merged.is_paused,
           is_test: merged.is_test,
-        });
+        };
+        if (shouldApplyThumbnail) {
+          updatePayload.thumbnail = precomputedThumbnail ?? FieldValue.delete();
+        }
+
+        tx.update(listingRef, updatePayload);
 
         return merged;
       });
 
       return withCors(
         req,
-        NextResponse.json(toPublicListing(updated, session.email), { status: 200 })
+        NextResponse.json(
+          toPublicListing(updated, session.email, { resolvedOwnerUid: session.uid }),
+          { status: 200 }
+        )
       );
     }
 
@@ -2133,7 +2599,7 @@ async function handleRequest(
             tx.update(rDoc.ref, {
               request_status: "Cancelled",
               cancelled_at: nowIso,
-              cancelled_by_uid: session.uid || null,
+              cancelled_by_uid: session.uid,
               cancelled_by_role: "owner",
               is_test:
                 Boolean(rData.is_test) ||
@@ -2159,7 +2625,10 @@ async function handleRequest(
 
       return withCors(
         req,
-        NextResponse.json(toPublicListing(updatedListing, session.email), { status: 200 })
+        NextResponse.json(
+          toPublicListing(updatedListing, session.email, { resolvedOwnerUid: session.uid }),
+          { status: 200 }
+        )
       );
     }
 
@@ -2211,7 +2680,7 @@ async function handleRequest(
           tx.update(rDoc.ref, {
             request_status: "Cancelled",
             cancelled_at: nowIso,
-            cancelled_by_uid: session.uid || null,
+            cancelled_by_uid: session.uid,
             cancelled_by_role: "owner",
             is_test:
               Boolean(rData.is_test) ||
@@ -2236,7 +2705,10 @@ async function handleRequest(
 
       return withCors(
         req,
-        NextResponse.json(toPublicListing(updatedListing, session.email), { status: 200 })
+        NextResponse.json(
+          toPublicListing(updatedListing, session.email, { resolvedOwnerUid: session.uid }),
+          { status: 200 }
+        )
       );
     }
 
@@ -2372,17 +2844,26 @@ async function handleRequest(
         // Read thread BEFORE any tx.set / tx.update call
         const threadSnap = threadRef ? await tx.get(threadRef) : null;
 
+        // BUG-86: Resolve seller UID after all other transaction reads
+        const ownerUid =
+          savedUid(listing.owner_uid) ??
+          (ownerEmail ? await ensureProfileUid(tx, ownerEmail) : undefined);
+
+        if (ownerUid && ownerUid !== listing.owner_uid) {
+          tx.update(listingRef, { owner_uid: ownerUid });
+        }
+
         const nowIso = new Date().toISOString();
         const reqRecord: PickupRequest = {
           id: newReqId,
           listingId,
           listing_id: listingId,
           listing_title: String(listing.title || "Campus Item"),
-          owner_uid: listing.owner_uid || null,
+          owner_uid: ownerUid ?? null,
           owner_email: ownerEmail,
           owner_name: String(listing.seller || "Verified UM student"),
           person: session.name || "Verified UM student",
-          requester_uid: session.uid || null,
+          requester_uid: session.uid,
           requester_email: callerEmail,
           message: requestMsg,
           date: pickupAt ? formatMalaysiaDateTime(pickupAt) : "Time to be discussed",
@@ -2488,26 +2969,32 @@ async function handleRequest(
               isTestAccountEmail(session.email)
           );
           reqData.request_status = "Accepted";
+          reqData.owner_uid = session.uid;
           reqData.is_test = effectiveIsTest;
           reqData.accepted_at = nowIso;
-          reqData.accepted_by_uid = session.uid || null;
+          reqData.accepted_by_uid = session.uid;
           reqData.accepted_by_role = "owner";
           listingData.status = "Reserved";
+          listingData.owner_uid = session.uid;
           listingData.is_test = Boolean(listingData.is_test) || effectiveIsTest;
           tx.update(reqRef, {
             request_status: "Accepted",
+            owner_uid: session.uid,
             is_test: effectiveIsTest,
             accepted_at: nowIso,
-            accepted_by_uid: session.uid || null,
+            accepted_by_uid: session.uid,
             accepted_by_role: "owner",
           });
           tx.update(listingRef, {
             status: "Reserved",
+            owner_uid: session.uid,
             is_test: listingData.is_test,
           });
 
           return {
-            listing: toPublicListing(listingData, session.email),
+            listing: toPublicListing(listingData, session.email, {
+              resolvedOwnerUid: session.uid,
+            }),
             request: toPublicRequest(
               { ...reqData, owner_name: reqData.owner_name || listingData.seller },
               session.email
@@ -2544,13 +3031,13 @@ async function handleRequest(
           reqData.request_status = "Rejected";
           reqData.is_test = effectiveIsTest;
           reqData.rejected_at = nowIso;
-          reqData.rejected_by_uid = session.uid || null;
+          reqData.rejected_by_uid = session.uid;
           reqData.rejected_by_role = "owner";
           tx.update(reqRef, {
             request_status: "Rejected",
             is_test: effectiveIsTest,
             rejected_at: nowIso,
-            rejected_by_uid: session.uid || null,
+            rejected_by_uid: session.uid,
             rejected_by_role: "owner",
           });
           if (reqData.requester_email) {
@@ -2611,13 +3098,13 @@ async function handleRequest(
           reqData.request_status = "Cancelled";
           reqData.is_test = effectiveIsTest;
           reqData.cancelled_at = nowIso;
-          reqData.cancelled_by_uid = session.uid || null;
+          reqData.cancelled_by_uid = session.uid;
           reqData.cancelled_by_role = actorRole;
           tx.update(reqRef, {
             request_status: "Cancelled",
             is_test: effectiveIsTest,
             cancelled_at: nowIso,
-            cancelled_by_uid: session.uid || null,
+            cancelled_by_uid: session.uid,
             cancelled_by_role: actorRole,
           });
 
@@ -2642,7 +3129,9 @@ async function handleRequest(
           }
 
           return {
-            listing: toPublicListing(listingData, session.email),
+            listing: toPublicListing(listingData, session.email, {
+              resolvedOwnerUid: isOwner ? session.uid : savedUid(listingData.owner_uid) ?? null,
+            }),
             request: toPublicRequest(
               { ...reqData, owner_name: reqData.owner_name || listingData.seller },
               session.email
@@ -2691,6 +3180,9 @@ async function handleRequest(
           const isBuyer = isBuyerByUid || isBuyerByEmail;
           const isOwner = isListingOwner(listingData, session);
 
+          if (isOwner && isBuyer) {
+            throw new Error("CONFLICT_HANDOVER");
+          }
           if (action === "confirm-receipt" && !isBuyer) {
             throw new Error("FORBIDDEN_BUYER_ONLY");
           }
@@ -2698,7 +3190,7 @@ async function handleRequest(
             throw new Error("FORBIDDEN");
           }
 
-const nowIso = new Date().toISOString();
+          const nowIso = new Date().toISOString();
           const actorRole: "owner" | "requester" = isOwner ? "owner" : "requester";
           const finalIsTest = Boolean(
             reqData.is_test ||
@@ -2716,12 +3208,14 @@ const nowIso = new Date().toISOString();
           if (isOwner && !reqData.confirmed_by_owner) {
             reqData.confirmed_by_owner = true;
             reqData.owner_confirmed_at = nowIso;
-            reqData.owner_confirmed_by_uid = session.uid || null;
+            reqData.owner_confirmed_by_uid = session.uid;
+            reqData.owner_uid = session.uid;
           }
           if (isBuyer && !reqData.confirmed_by_requester) {
             reqData.confirmed_by_requester = true;
             reqData.requester_confirmed_at = nowIso;
-            reqData.requester_confirmed_by_uid = session.uid || null;
+            reqData.requester_confirmed_by_uid = session.uid;
+            reqData.requester_uid = session.uid;
           }
 
           // BUG-66: Both legacy confirm-receipt and confirm-handover require two-sided confirmation
@@ -2730,11 +3224,95 @@ const nowIso = new Date().toISOString();
           );
 
           if (shouldComplete) {
+            // BUG-86: Resolve owner_uid & requester_uid before writing anything in the transaction
+            let ownerUid =
+              savedUid(listingData.owner_uid) ??
+              savedUid(reqData.owner_uid) ??
+              savedUid(reqData.owner_confirmed_by_uid) ??
+              (isOwner ? session.uid : undefined);
+            let requesterUid =
+              savedUid(reqData.requester_uid) ??
+              savedUid(reqData.requester_confirmed_by_uid) ??
+              (isBuyer ? session.uid : undefined);
+
+            const ownerEmailKey = String(listingData.owner_email || reqData.owner_email || "")
+              .trim()
+              .toLowerCase();
+            const requesterEmailKey = String(reqData.requester_email || "")
+              .trim()
+              .toLowerCase();
+
+            // Pre-read any needed profile docs in parallel before calling tx.set/tx.update/tx.create
+            const ownerProfRef =
+              !ownerUid && ownerEmailKey && isValidFirestoreDocId(ownerEmailKey)
+                ? adminDb.collection("profiles").doc(ownerEmailKey)
+                : null;
+            const reqProfRef =
+              !requesterUid && requesterEmailKey && isValidFirestoreDocId(requesterEmailKey)
+                ? adminDb.collection("profiles").doc(requesterEmailKey)
+                : null;
+
+            const [ownerProfSnap, reqProfSnap] = await Promise.all([
+              ownerProfRef ? tx.get(ownerProfRef) : Promise.resolve(null),
+              reqProfRef ? tx.get(reqProfRef) : Promise.resolve(null),
+            ]);
+
+            const profileUidWrites: Array<{ ref: FirebaseFirestore.DocumentReference; uid: string }> = [];
+
+            if (!ownerUid && ownerProfRef && ownerProfSnap && ownerProfSnap.exists) {
+              const existingOwnerUid = savedUid(ownerProfSnap.data()?.uid);
+              if (existingOwnerUid) {
+                ownerUid = existingOwnerUid;
+              } else {
+                ownerUid = await initialProfileUid(ownerEmailKey);
+                profileUidWrites.push({ ref: ownerProfRef, uid: ownerUid });
+              }
+            }
+
+            if (!requesterUid && reqProfRef && reqProfSnap && reqProfSnap.exists) {
+              const existingReqUid = savedUid(reqProfSnap.data()?.uid);
+              if (existingReqUid) {
+                requesterUid = existingReqUid;
+              } else {
+                requesterUid = await initialProfileUid(requesterEmailKey);
+                profileUidWrites.push({ ref: reqProfRef, uid: requesterUid });
+              }
+            }
+
+            if (!ownerUid || !requesterUid || ownerUid === requesterUid) {
+              throw new Error("CONFLICT_HANDOVER");
+            }
+
+            const listedAt =
+              toIsoOrNull(listingData.created_at) ?? toIsoOrNull(lSnap.createTime);
+            const quantity = reqData.quantity ?? listingData.quantity ?? 1;
+            const priceRes = parseMoney(listingData.price, "Price");
+            if (
+              !listedAt ||
+              !priceRes.ok ||
+              !Number.isSafeInteger(quantity) ||
+              quantity < 1
+            ) {
+              throw new Error("CONFLICT_HANDOVER");
+            }
+
+            for (const w of profileUidWrites) {
+              tx.set(w.ref, { uid: w.uid }, { merge: true });
+            }
+
+            reqData.owner_uid = ownerUid;
+            reqData.requester_uid = requesterUid;
+            reqData.owner_confirmed_by_uid = ownerUid;
+            reqData.requester_confirmed_by_uid = requesterUid;
             reqData.request_status = "Completed";
             reqData.completed_at = nowIso;
-            reqData.completed_by_uid = session.uid || null;
+            reqData.completed_by_uid = session.uid;
             reqData.completed_by_role = actorRole;
+            if (reqData.accepted_by_role === "owner" && !savedUid(reqData.accepted_by_uid)) {
+              reqData.accepted_by_uid = ownerUid;
+            }
             listingData.status = "Completed";
+            listingData.owner_uid = ownerUid;
 
             const categoryKey: StoredListing["reuse_category"] = isAllowedReuseCategory(
               listingData.reuse_category
@@ -2744,30 +3322,42 @@ const nowIso = new Date().toISOString();
               ? listingData.category
               : "Exchange";
 
-            tx.update(reqRef, {
+            const reqUpdatePayload: Record<string, unknown> = {
               is_test: finalIsTest,
+              owner_uid: ownerUid,
+              requester_uid: requesterUid,
               confirmed_by_owner: Boolean(reqData.confirmed_by_owner),
               confirmed_by_requester: Boolean(reqData.confirmed_by_requester),
               owner_confirmed_at: reqData.owner_confirmed_at ?? null,
-              owner_confirmed_by_uid: reqData.owner_confirmed_by_uid ?? null,
+              owner_confirmed_by_uid: ownerUid,
               requester_confirmed_at: reqData.requester_confirmed_at ?? null,
-              requester_confirmed_by_uid: reqData.requester_confirmed_by_uid ?? null,
+              requester_confirmed_by_uid: requesterUid,
               request_status: "Completed",
-              completed_by_uid: session.uid || null,
+              completed_by_uid: session.uid,
               completed_by_role: actorRole,
               completed_at: nowIso,
-            });
+            };
+            if (reqData.accepted_by_role === "owner" && reqData.accepted_by_uid) {
+              reqUpdatePayload.accepted_by_uid = reqData.accepted_by_uid;
+            }
+            tx.update(reqRef, reqUpdatePayload);
 
             tx.update(listingRef, {
               status: "Completed",
+              owner_uid: ownerUid,
               is_test: Boolean(listingData.is_test) || finalIsTest,
               completed_at: nowIso,
             });
 
-            // D1: Write anonymized handover sustainability record atomically (no names/emails)
-            tx.set(adminDb.collection("handovers").doc(reqId), {
+            // BUG-86 / D1: Write anonymized handover sustainability record atomically with tx.create
+            tx.create(adminDb.collection("handovers").doc(reqId), {
               request_id: reqId,
               listing_id: targetListingId,
+              owner_uid: ownerUid,
+              requester_uid: requesterUid,
+              price: priceRes.value,
+              quantity,
+              listed_at: listedAt,
               reuse_category: categoryKey,
               category: isAllowedCategory(listingData.category)
                 ? listingData.category
@@ -2780,7 +3370,7 @@ const nowIso = new Date().toISOString();
               owner_confirmed_at: toIsoOrNull(reqData.owner_confirmed_at),
               requester_confirmed_at: toIsoOrNull(reqData.requester_confirmed_at),
               completed_at: nowIso,
-              completed_by_uid: session.uid || null,
+              completed_by_uid: session.uid,
               completed_by_role: actorRole,
             });
 
@@ -2830,6 +3420,7 @@ const nowIso = new Date().toISOString();
             }
           } else {
             tx.update(reqRef, {
+              ...(isOwner ? { owner_uid: session.uid } : { requester_uid: session.uid }),
               is_test: finalIsTest,
               confirmed_by_owner: Boolean(reqData.confirmed_by_owner),
               confirmed_by_requester: Boolean(reqData.confirmed_by_requester),
@@ -2844,7 +3435,9 @@ const nowIso = new Date().toISOString();
           }
 
           return {
-            listing: toPublicListing(listingData, session.email),
+            listing: toPublicListing(listingData, session.email, {
+              resolvedOwnerUid: savedUid(listingData.owner_uid) ?? null,
+            }),
             request: toPublicRequest(
               { ...reqData, owner_name: reqData.owner_name || listingData.seller },
               session.email
@@ -3419,6 +4012,7 @@ const nowIso = new Date().toISOString();
       return withCors(req, NextResponse.json(toPublicTransaction(boostRecord), { status: 201 }));
     }
 
+    // BUG-88: Include seller email & listing context strictly on the admin-only pending queue
     if (method === "GET" && routePath === "/transactions/pending") {
       if (!session) return errorResponse(req, "Authentication required.", 401);
       if (
@@ -3434,13 +4028,58 @@ const nowIso = new Date().toISOString();
         .where("status", "==", "Pending")
         .limit(MAX_TRANSACTIONS_FETCH)
         .get();
-      const pendingList = snap.docs
-        .map((d) => toPublicTransaction({ ...(d.data() as BoostTransaction), id: d.id }))
+
+      const rawPending = snap.docs
+        .map((d) => ({ ...(d.data() as BoostTransaction), id: d.id }))
         .sort((a, b) => {
           const tA = a.createdAt ? Date.parse(a.createdAt) || 0 : 0;
           const tB = b.createdAt ? Date.parse(b.createdAt) || 0 : 0;
           return tB - tA;
         });
+
+      const listingMetaMap = new Map<
+        string,
+        { title: string | null; status: string | null; isPaused: boolean | null }
+      >();
+      const uniqueListingIds = Array.from(
+        new Set(
+          rawPending
+            .map((tx) => String(tx.listingId || "").trim())
+            .filter((id) => isValidFirestoreDocId(id))
+        )
+      );
+
+      for (let i = 0; i < uniqueListingIds.length; i += FIRESTORE_GET_ALL_CHUNK) {
+        const chunk = uniqueListingIds.slice(i, i + FIRESTORE_GET_ALL_CHUNK);
+        const refs = chunk.map((id) => adminDb.collection("listings").doc(id));
+        const lSnaps = await adminDb.getAll(...refs);
+        for (const lSnap of lSnaps) {
+          if (!lSnap.exists) continue;
+          const lData = lSnap.data() as Partial<StoredListing>;
+          listingMetaMap.set(lSnap.id, {
+            title: typeof lData.title === "string" && lData.title.trim() ? lData.title.trim() : null,
+            status: typeof lData.status === "string" ? lData.status : null,
+            isPaused: typeof lData.is_paused === "boolean" ? lData.is_paused : null,
+          });
+        }
+      }
+
+      const pendingList = rawPending.map((tx) => {
+        const { reviewedBy, ...rest } = tx;
+        void reviewedBy;
+        const meta = listingMetaMap.get(tx.listingId);
+        return {
+          ...rest,
+          userEmail: tx.userEmail,
+          boostedUntil: tx.boostedUntil ?? null,
+          reviewedAt: tx.reviewedAt ?? null,
+          rejectReason: tx.rejectReason ?? null,
+          listingTitle: meta?.title ?? null,
+          listingStatus: meta?.status ?? null,
+          listingIsPaused: meta?.isPaused ?? null,
+        };
+      });
+
       return withCors(req, NextResponse.json(pendingList, { status: 200 }));
     }
 
@@ -3481,23 +4120,32 @@ const nowIso = new Date().toISOString();
         const txData = { ...(txSnap.data() as BoostTransaction), id: txSnap.id };
         if (txData.status !== "Pending") throw new Error("CONFLICT_TX_NOT_PENDING");
 
+        const validListingId = isValidFirestoreDocId(txData.listingId);
+        if (txAction === "approve" && !validListingId) throw new Error("NOT_FOUND");
+
+        const listingRef = validListingId
+          ? adminDb.collection("listings").doc(txData.listingId)
+          : null;
+        const lSnap = listingRef ? await tx.get(listingRef) : null;
+
         const nowMs = Date.now();
         const nowIso = new Date(nowMs).toISOString();
         const reviewerEmail = session.email.toLowerCase();
+        const listingData = lSnap && lSnap.exists ? (lSnap.data() as StoredListing) : null;
+        const listingTitleLabel = listingData?.title ? `"${listingData.title}"` : "your listing";
 
         if (txAction === "approve") {
-          if (!isValidFirestoreDocId(txData.listingId)) throw new Error("NOT_FOUND");
-          const listingRef = adminDb.collection("listings").doc(txData.listingId);
-          const lSnap = await tx.get(listingRef);
-          if (!lSnap.exists) throw new Error("NOT_FOUND");
-          const listing = lSnap.data() as StoredListing;
-          if (listing.status !== "Available" || listing.is_paused) {
+          if (!listingRef || !listingData) throw new Error("NOT_FOUND");
+          if (listingData.status !== "Available" || listingData.is_paused) {
             throw new Error("CONFLICT_BOOST_UNAVAILABLE");
           }
-          if (listing.boosted_once || listing.is_boosted) {
+          if (listingData.boosted_once || listingData.is_boosted) {
             throw new Error("ALREADY_BOOSTED");
           }
 
+          // BUG-88: Resolve seller recipientUid after reading tx & listing docs, falling back to listing owner_uid
+          const recipientUid =
+            (await ensureProfileUid(tx, txData.userEmail)) ?? savedUid(listingData.owner_uid);
           const boostedUntil = new Date(nowMs + BOOST_DURATION_MS).toISOString();
           tx.update(txRef, {
             status: "Completed",
@@ -3512,6 +4160,18 @@ const nowIso = new Date().toISOString();
             boosted_once: true,
           });
 
+          if (recipientUid) {
+            const notif = buildNotificationRecord({
+              recipientUid,
+              type: "boost_approved",
+              title: "Boost approved",
+              message: `Your boost payment for ${listingTitleLabel} has been approved. It will stay boosted for 7 days until ${formatMalaysiaDateTime(boostedUntil)}.`,
+              timestamp: nowIso,
+              listingId: txData.listingId,
+            });
+            tx.set(adminDb.collection("notifications").doc(notif.id), notif);
+          }
+
           return {
             ...txData,
             status: "Completed" as const,
@@ -3522,6 +4182,9 @@ const nowIso = new Date().toISOString();
           };
         }
 
+        const recipientUid =
+          (await ensureProfileUid(tx, txData.userEmail)) ?? savedUid(listingData?.owner_uid);
+
         tx.update(txRef, {
           status: "Rejected",
           boostedUntil: null,
@@ -3529,6 +4192,21 @@ const nowIso = new Date().toISOString();
           reviewedAt: nowIso,
           rejectReason: rejectReason || null,
         });
+
+        if (recipientUid) {
+          const reasonSuffix = rejectReason
+            ? ` Reason: ${rejectReason}`
+            : " Please verify your payment reference and contact support if needed.";
+          const notif = buildNotificationRecord({
+            recipientUid,
+            type: "boost_rejected",
+            title: "Boost rejected",
+            message: `Your boost payment for ${listingTitleLabel} was rejected.${reasonSuffix}`,
+            timestamp: nowIso,
+            listingId: txData.listingId || null,
+          });
+          tx.set(adminDb.collection("notifications").doc(notif.id), notif);
+        }
 
         return {
           ...txData,
@@ -3542,9 +4220,86 @@ const nowIso = new Date().toISOString();
 
       return withCors(req, NextResponse.json(toPublicTransaction(updatedTx), { status: 200 }));
     }
-    
+
+    // =========================================================================
+    // 10. NOTIFICATIONS (BUG-88)
+    // =========================================================================
+    if (method === "GET" && routePath === "/notifications") {
+      if (!session) return errorResponse(req, "Authentication required.", 401);
+      if (!session.verified || !isValidUmEmail(session.email)) {
+        return errorResponse(req, "Forbidden: Verified @siswa.um.edu.my email required.", 403);
+      }
+
+      const { limit, offset } = parsePaginationParams(
+        req.nextUrl.searchParams,
+        MAX_NOTIFICATIONS_LIMIT,
+        DEFAULT_NOTIFICATIONS_LIMIT
+      );
+
+      // Avoid .orderBy("timestamp") so no Firestore composite index is required
+      const snap = await adminDb
+        .collection("notifications")
+        .where("recipientUid", "==", session.uid)
+        .get();
+
+      const sorted = snap.docs
+        .map((d) => toPublicNotification({ ...(d.data() as StoredNotification), id: d.id }))
+        .sort((a, b) => {
+          const tA = a.timestamp ? Date.parse(a.timestamp) || 0 : 0;
+          const tB = b.timestamp ? Date.parse(b.timestamp) || 0 : 0;
+          return tB - tA;
+        });
+
+      const pageItems = sorted.slice(offset, offset + limit);
+      const res = NextResponse.json(pageItems, { status: 200 });
+      res.headers.set("X-Total-Count", String(sorted.length));
+      return withCors(req, res);
+    }
+
+    if (
+      method === "POST" &&
+      segments.length === 3 &&
+      segments[0] === "notifications" &&
+      segments[2] === "read"
+    ) {
+      if (!session) return errorResponse(req, "Authentication required.", 401);
+      if (!session.verified || !isValidUmEmail(session.email)) {
+        return errorResponse(req, "Forbidden: Verified @siswa.um.edu.my email required.", 403);
+      }
+
+      const notifId = decodePathId(segments[1]);
+      if (!notifId) return errorResponse(req, "Notification not found.", 404);
+
+      const notifRef = adminDb.collection("notifications").doc(notifId);
+      await adminDb.runTransaction(async (tx) => {
+        const snap = await tx.get(notifRef);
+        if (!snap.exists) throw new Error("NOT_FOUND");
+        const data = snap.data() as Partial<StoredNotification>;
+        if (data.recipientUid !== session.uid) {
+          throw new Error("FORBIDDEN");
+        }
+        if (data.read !== true) {
+          tx.update(notifRef, { read: true });
+        }
+      });
+
+      return withCors(
+        req,
+        NextResponse.json({ id: notifId, read: true }, { status: 200 })
+      );
+    }
+
     return errorResponse(req, `Endpoint ${method} ${routePath} not found`, 404);
   } catch (err: unknown) {
+    const isHandoverConfirm =
+      method === "POST" &&
+      segments.length === 3 &&
+      segments[0] === "requests" &&
+      (segments[2] === "confirm-handover" || segments[2] === "confirm-receipt");
+    if (isHandoverConfirm && getFirestoreErrorCode(err) === 6) {
+      return errorResponse(req, "This request has already been completed.", 409);
+    }
+
     const code = err instanceof Error ? err.message : "INTERNAL_ERROR";
     if (code === "NOT_FOUND" || code === "OFFER_LISTING_NOT_FOUND") {
       return errorResponse(req, "Requested resource not found.", 404);
@@ -3594,6 +4349,9 @@ const nowIso = new Date().toISOString();
     }
     if (code === "SELL_PRICE_ZERO") {
       return errorResponse(req, "Sell listings must have a price greater than RM 0.", 400);
+    }
+    if (code === "INVALID_IMAGE_DATA") {
+      return errorResponse(req, "Unable to process listing cover image.", 400);
     }
     if (code === "PAYLOAD_TOO_LARGE") {
       return errorResponse(
