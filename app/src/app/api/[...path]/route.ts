@@ -538,10 +538,11 @@ async function generateThumbnailDataUrl(source: string): Promise<string | null> 
   }
 
   // Install `sharp` in app/package.json to enable server-side thumbnail compression.
-  let sharpModule: typeof import("sharp") | null = null;
+  type SharpFn = (typeof import("sharp"))["default"];
+  let sharpModule: SharpFn | null = null;
   try {
     const loaded = await import("sharp");
-    sharpModule = loaded.default ?? (loaded as unknown as typeof import("sharp"));
+    sharpModule = loaded.default ?? loaded.sharp ?? (loaded as unknown as SharpFn);
   } catch (err) {
     console.warn(
       "[UMLoop Thumbnail] 'sharp' is not available; skipping thumbnail generation.",
