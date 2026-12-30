@@ -542,7 +542,7 @@ async function generateThumbnailDataUrl(source: string): Promise<string | null> 
   let sharpModule: SharpFn | null = null;
   try {
     const loaded = await import("sharp");
-    sharpModule = loaded.default ?? loaded.sharp ?? (loaded as unknown as SharpFn);
+    sharpModule = loaded.default ?? (loaded as unknown as SharpFn);
   } catch (err) {
     console.warn(
       "[UMLoop Thumbnail] 'sharp' is not available; skipping thumbnail generation.",
