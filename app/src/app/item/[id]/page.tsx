@@ -46,63 +46,37 @@ export default function Page() {
     } = useMarket();
 
     const [selected, setSelected] = useState(0);
-
-    const [fullItem, setFullItem] =
-        useState<Listing | null>(null);
-
-    const [fullItemId, setFullItemId] =
-        useState<string | null>(null);
-
-    const [loadingPhotos, setLoadingPhotos] =
-        useState(useApi);
-
+    const [fullItem, setFullItem] = useState<Listing | null>(null);
+    const [fullItemId, setFullItemId] = useState<string | null>(null);
+    const [loadingPhotos, setLoadingPhotos] = useState(useApi);
     const [photoError, setPhotoError] = useState(false);
 
-    // BUG-83: Load the complete gallery from the listing
-    // detail endpoint. The feed includes only a cover image.
+    // BUG-83: The listings feed includes the cover, not the complete photo array.
+    // Load only this item's full record; do not download every listing's photos.
     useEffect(() => {
         if (!useApi) return;
-
         let active = true;
-
         setLoadingPhotos(true);
         setPhotoError(false);
         setFullItem(null);
         setFullItemId(null);
         setSelected(0);
 
-        void marketplaceApi
-            .getListing(id)
-            .then(result => {
-                if (!active) return;
+        void marketplaceApi.getListing(id).then(result => {
+            if (!active) return;
+            setFullItem(result);
+            setFullItemId(id);
+        }).catch(() => {
+            if (active) setPhotoError(true);
+        }).finally(() => {
+            if (active) setLoadingPhotos(false);
+        });
 
-                setFullItem(result);
-                setFullItemId(id);
-            })
-            .catch(() => {
-                if (active) {
-                    setPhotoError(true);
-                }
-            })
-            .finally(() => {
-                if (active) {
-                    setLoadingPhotos(false);
-                }
-            });
-
-        return () => {
-            active = false;
-        };
+        return () => { active = false; };
     }, [id]);
 
-    const feedItem = listings.find(
-        listing => listing.id === id
-    );
-
-    const item =
-        fullItemId === id && fullItem
-            ? fullItem
-            : feedItem;
+    const feedItem = listings.find(listing => listing.id === id);
+    const item = fullItemId === id && fullItem ? fullItem : feedItem;
 
     if (!ready || (useApi && loadingPhotos)) {
         return (
@@ -120,10 +94,7 @@ export default function Page() {
                     title="This item is not available"
                     subtitle="Browse other items from UM students."
                     action={
-                        <Link
-                            href="/explore"
-                            className="primary-button"
-                        >
+                        <Link href="/explore" className="primary-button">
                             Explore items
                         </Link>
                     }
@@ -132,28 +103,15 @@ export default function Page() {
         );
     }
 
-    // BUG-83: Never create fake gallery photos.
-    // Remove duplicate URLs from existing photo data.
-    const photos = [
-        ...new Set(
-            (
-                item.images?.length
-                    ? item.images
-                    : [item.image]
-            ).filter(Boolean)
-        )
-    ];
-
-    const activePhoto = Math.min(
-        selected,
-        Math.max(0, photos.length - 1)
-    );
+    // Do not manufacture extra photos or show the cover multiple times.
+    const photos = [...new Set(
+        (item.images?.length ? item.images : [item.image]).filter(Boolean)
+    )];
+    const activePhoto = Math.min(selected, Math.max(0, photos.length - 1));
 
     const available =
-        item.status === "Available" &&
-        !item.is_paused;
+        item.status === "Available" && !item.is_paused;
 
-    // BUG-58: Identify the listing owner.
     const isOwner = Boolean(
         item.owner ||
         (
@@ -164,7 +122,6 @@ export default function Page() {
         )
     );
 
-    // BUG-04: Identify the accepted requester.
     const reservedForYou =
         item.status === "Reserved" &&
         requests.some(request =>
@@ -205,9 +162,7 @@ export default function Page() {
 
             inform("Item link copied.");
         } catch {
-            inform(
-                "Copy the page URL to share this item."
-            );
+            inform("Copy the page URL to share this item.");
         }
     };
 
@@ -234,7 +189,6 @@ export default function Page() {
             <div className="heading-row detail-heading">
                 <div>
                     <h1>{item.title}</h1>
-
                     <p>
                         Explore / {item.category} / {item.title}
                     </p>
@@ -270,12 +224,8 @@ export default function Page() {
                     </div>
 
                     {photoError && (
-                        <p
-                            className="aside-muted"
-                            role="status"
-                        >
-                            Could not load the full photo gallery.
-                            Only the cover photo may be shown.
+                        <p className="aside-muted" role="status">
+                            Could not load the full photo gallery. Only the cover photo may be shown.
                         </p>
                     )}
 
@@ -290,17 +240,13 @@ export default function Page() {
                                         ? "selected"
                                         : ""
                                 }
-                                onClick={() =>
-                                    setSelected(index)
-                                }
+                                onClick={() => setSelected(index)}
                             >
                                 <img src={photo} alt="" />
                             </button>
                         ))}
 
-                        <span>
-                            Item · Detail views
-                        </span>
+                        <span>Item · Detail views</span>
                     </div>
 
                     <div className="white-card detail-description-card">
@@ -330,9 +276,7 @@ export default function Page() {
                         <ShieldCheck size={17} />
 
                         <div>
-                            <b>
-                                Request first. Meet safely.
-                            </b>
+                            <b>Request first. Meet safely.</b>
 
                             <p>
                                 Inspect the item at a public
@@ -385,7 +329,6 @@ export default function Page() {
                         <hr />
 
                         <h4>Campus pickup</h4>
-
                         <p>{item.location}</p>
 
                         <p className="aside-muted">
@@ -455,8 +398,9 @@ export default function Page() {
                         </small>
                     </div>
 
-                    {/* BUG-70: Show this box only if the
-                        listing is marked Recyclable. */}
+                    {/* BUG-70: Only show the recycling box on
+                        Recyclable listings, directly below the
+                        purchase panel. */}
                     {item.reuse_category === "Recyclable" && (
                         <section
                             className={recycleStyles.recyclingNote}
