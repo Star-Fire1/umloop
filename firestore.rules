@@ -1,0 +1,64 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // UMLoop runs in API mode (NEXT_PUBLIC_DATA_SOURCE=api).
+    // All reads and writes go through Next.js /api routes using Firebase Admin SDK,
+    // which bypasses Security Rules. Block all direct browser/client SDK access.
+
+    match /otp_codes/{email} {
+      allow read, write: if false;
+    }
+
+    match /profiles/{email} {
+      allow read, write: if false;
+    }
+
+    match /users/{userId} {
+      allow read, write: if false;
+    }
+
+    match /listings/{listingId} {
+      allow read, write: if false;
+    }
+
+    match /requests/{requestId} {
+      allow read, write: if false;
+    }
+
+    match /statistics/{documentId} {
+      allow read, write: if false;
+    }
+
+    match /saved_items/{email} {
+      allow read, write: if false;
+    }
+
+    match /request_locks/{lockId} {
+      allow read, write: if false;
+    }
+
+    match /threads/{threadId} {
+      allow read, write: if false;
+    }
+
+    match /wanted_posts/{wantedId} {
+      allow read, write: if false;
+    }
+
+    match /transactions/{txId} {
+      allow read, write: if false;
+    }
+
+    // Planned sustainability record collection (D1-D9)
+    match /handovers/{requestId} {
+      allow read, write: if false;
+    }
+
+    // Default deny for everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
